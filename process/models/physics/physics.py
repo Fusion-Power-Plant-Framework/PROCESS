@@ -1712,6 +1712,10 @@ class Physics(Model):
                 self.data.physics.nd_plasma_fuel_ions_vol_avg
                 * self.data.physics.f_plasma_fuel_tritium
             ),
+            nd_helions=(
+                self.data.physics.nd_plasma_fuel_ions_vol_avg
+                * self.data.physics.f_plasma_fuel_helium3
+            ),
             nd_thermal_alphas=self.data.physics.nd_plasma_alphas_thermal_vol_avg,
             plasma_coulomb_log_electron_ion=self.data.physics.dlamie,
         )
@@ -6213,6 +6217,7 @@ def calculate_total_ion_electron_equilibration_power_density(
     temp_plasma_ion_kev: float,
     nd_deuterons: float,
     nd_tritons: float,
+    nd_helions: float,
     nd_thermal_alphas: float,
     plasma_coulomb_log_electron_ion: float,
 ) -> float:
@@ -6230,6 +6235,8 @@ def calculate_total_ion_electron_equilibration_power_density(
         Deuteron density [m⁻³].
     nd_tritons :
         Triton density [m⁻³].
+    nd_helions :
+        Helium-3 ion density [m⁻³].
     nd_thermal_alphas :
         Thermal alpha density [m⁻³].
     plasma_coulomb_log_electron_ion :
@@ -6266,6 +6273,7 @@ def calculate_total_ion_electron_equilibration_power_density(
     species = (
         (nd_deuterons, constants.DEUTERON_MASS, 1.0),
         (nd_tritons, constants.TRITON_MASS, 1.0),
+        (nd_helions, constants.HELION_MASS, 2.0),
         (nd_thermal_alphas, constants.ALPHA_MASS, 2.0),
     )
     total_power_density = 0.0
@@ -6812,6 +6820,21 @@ class DetailedPhysics(Model):
             )
         )
 
+        vel_plasma_helion_profile = self.calculate_relativistic_particle_speed(
+            e_kinetic=_kev_to_joules(self.plasma_profile.tiprofile.profile_y),
+            mass=constants.HELION_MASS,
+        )
+        self.data.physics.plasma_coulomb_log_electron_helion_profile = (
+            _coulomb_log_profile(
+                self.data.physics.len_plasma_debye_electron_profile,
+                self.data.physics.vel_plasma_electron_profile,
+                vel_plasma_helion_profile,
+                constants.ELECTRON_MASS,
+                constants.HELION_MASS,
+                IonSpecies.HELIUM.full_ion_charge,
+            )
+        )
+
         self.data.physics.plasma_coulomb_log_deuteron_triton_vol_avg = (
             _coulomb_log_for_pair(
                 self.data.physics.len_plasma_debye_electron_vol_avg,
@@ -7138,6 +7161,29 @@ class DetailedPhysics(Model):
             n_charge_ion=IonSpecies.HYDROGEN.full_ion_charge,
         )
 
+        if (
+            self.data.physics.f_plasma_fuel_helium3
+            * self.data.physics.nd_plasma_fuel_ions_vol_avg
+            == 0
+        ):
+            self.data.physics.t_plasma_electron_helion_equilibration_profile = (
+                np.full_like(self.plasma_profile.teprofile.profile_y, np.inf)
+            )
+        else:
+            self.data.physics.t_plasma_electron_helion_equilibration_profile = self.calculate_electron_ion_equilibration_time(  # noqa: E501
+                temp_plasma_electron_kev=self.plasma_profile.teprofile.profile_y,
+                temp_plasma_ion_kev=self.plasma_profile.tiprofile.profile_y,
+                nd_plasma_ions=_species_density(
+                    self.plasma_profile.neprofile.profile_y,
+                    self.data.physics.f_plasma_fuel_helium3,
+                    self.data.physics.nd_plasma_fuel_ions_vol_avg,
+                    self.data.physics.nd_plasma_electrons_vol_avg,
+                ),
+                plasma_coulomb_log_electron_ion=self.data.physics.plasma_coulomb_log_electron_helion_profile,
+                m_ion=constants.HELION_MASS,
+                n_charge_ion=IonSpecies.HELIUM.full_ion_charge,
+            )
+
         self.data.physics.t_plasma_electron_alpha_thermal_equilibration_profile = self.calculate_electron_ion_equilibration_time(  # noqa: E501
             temp_plasma_electron_kev=self.plasma_profile.teprofile.profile_y,
             temp_plasma_ion_kev=self.plasma_profile.tiprofile.profile_y,
@@ -7177,6 +7223,16 @@ class DetailedPhysics(Model):
             / 1.0e6
         )
 
+        self.data.physics.pden_electron_helion_equilibration_profile_mw = (
+            self.calculate_ion_electron_equilibration_power_density(
+                temp_plasma_ion_kev=self.plasma_profile.tiprofile.profile_y,
+                temp_plasma_electron_kev=self.plasma_profile.teprofile.profile_y,
+                nd_plasma_electrons=self.plasma_profile.neprofile.profile_y,
+                t_plasma_ion_electron_equilibration=self.data.physics.t_plasma_electron_helion_equilibration_profile,
+            )
+            / 1.0e6
+        )
+
         self.data.physics.pden_electron_alpha_thermal_equilibration_profile_mw = (
             self.calculate_ion_electron_equilibration_power_density(
                 temp_plasma_ion_kev=self.plasma_profile.tiprofile.profile_y,
@@ -7190,6 +7246,7 @@ class DetailedPhysics(Model):
         self.data.physics.pden_ion_electron_equilibration_profile_mw = (
             self.data.physics.pden_electron_deuteron_equilibration_profile_mw
             + self.data.physics.pden_electron_triton_equilibration_profile_mw
+            + self.data.physics.pden_electron_helion_equilibration_profile_mw
             + self.data.physics.pden_electron_alpha_thermal_equilibration_profile_mw
         )
 
@@ -7654,6 +7711,16 @@ class DetailedPhysics(Model):
                 self.data.physics.plasma_coulomb_log_electron_triton_profile[i],
             )
 
+        for i in range(
+            len(self.data.physics.plasma_coulomb_log_electron_helion_profile)
+        ):
+            po.ovarre(
+                self.mfile,
+                f"Electron-helium-3 Coulomb log at point {i}",
+                f"(plasma_coulomb_log_electron_helion_profile{i})",
+                self.data.physics.plasma_coulomb_log_electron_helion_profile[i],
+            )
+
         po.ovarre(
             self.outfile,
             "Volume averaged deuteron-triton Coulomb log (Λ_DT)",
@@ -7952,6 +8019,16 @@ class DetailedPhysics(Model):
             )
 
         for i in range(
+            len(self.data.physics.t_plasma_electron_helion_equilibration_profile)
+        ):
+            po.ovarre(
+                self.mfile,
+                f"Electron-helium-3 equilibration time at point {i}",
+                f"(t_plasma_electron_helion_equilibration_profile{i})",
+                self.data.physics.t_plasma_electron_helion_equilibration_profile[i],
+            )
+
+        for i in range(
             len(self.data.physics.t_plasma_electron_alpha_thermal_equilibration_profile)
         ):
             po.ovarre(
@@ -7983,6 +8060,16 @@ class DetailedPhysics(Model):
                 f"Electron-triton equilibration power density at point {i}",
                 f"(pden_electron_triton_equilibration_profile_mw{i})",
                 self.data.physics.pden_electron_triton_equilibration_profile_mw[i],
+            )
+
+        for i in range(
+            len(self.data.physics.pden_electron_helion_equilibration_profile_mw)
+        ):
+            po.ovarre(
+                self.mfile,
+                f"Electron-helium-3 equilibration power density at point {i}",
+                f"(pden_electron_helion_equilibration_profile_mw{i})",
+                self.data.physics.pden_electron_helion_equilibration_profile_mw[i],
             )
 
         for i in range(

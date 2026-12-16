@@ -2628,6 +2628,10 @@ class Stellarator(Model):
                 self.data.physics.nd_plasma_fuel_ions_vol_avg
                 * self.data.physics.f_plasma_fuel_tritium
             ),
+            nd_helions=(
+                self.data.physics.nd_plasma_fuel_ions_vol_avg
+                * self.data.physics.f_plasma_fuel_helium3
+            ),
             nd_thermal_alphas=self.data.physics.nd_plasma_alphas_thermal_vol_avg,
             plasma_coulomb_log_electron_ion=self.data.physics.dlamie,
         )

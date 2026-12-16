@@ -1390,6 +1390,11 @@ class PhysicsData:
     pden_electron_triton_equilibration_profile_mw: float = 0.0
     """Electron->triton equilibration power profile per volume [MW/m³]"""
 
+    pden_electron_helion_equilibration_profile_mw: list[float] = field(
+        default_factory=list
+    )
+    """Electron->helium-3 equilibration power profile per volume [MW/m³]"""
+
     pden_electron_alpha_thermal_equilibration_vol_avg_mw: float = 0.0
     """Electron->alpha thermal volume averaged equilibration power per volume [MW/m³]"""
 
@@ -1836,6 +1841,9 @@ class PhysicsData:
     plasma_coulomb_log_electron_triton_vol_avg: float = 0.0
     """Volume averaged electron-triton Coulomb logarithm in plasma"""
 
+    plasma_coulomb_log_electron_helion_profile: list[float] = field(default_factory=list)
+    """Profile of electron-helium-3 Coulomb logarithm in plasma"""
+
     plasma_coulomb_log_deuteron_triton_profile: list[float] = field(default_factory=list)
     """Profile of deuteron-triton Coulomb logarithm in plasma"""
 
@@ -1934,6 +1942,11 @@ class PhysicsData:
         default_factory=list
     )
     """Profile of electron-triton equilibration time in plasma (τ_eq) [s]"""
+
+    t_plasma_electron_helion_equilibration_profile: list[float] = field(
+        default_factory=list
+    )
+    """Profile of electron-helium-3 equilibration time in plasma (τ_eq) [s]"""
 
     t_plasma_electron_alpha_thermal_equilibration_profile: list[float] = field(
         default_factory=list

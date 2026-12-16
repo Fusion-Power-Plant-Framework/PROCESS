@@ -5,6 +5,8 @@ from __future__ import annotations
 import textwrap
 from typing import TYPE_CHECKING, Literal
 
+import numpy as np
+
 from process.core.io.plot.summary.common import (
     add_panel,
     add_symbol,
@@ -28,6 +30,7 @@ from process.models.physics.plasma_current import (
     PlasmaDiamagneticCurrentModel,
 )
 from process.models.physics.plasma_geometry import PlasmaGeometryModelType
+from process.models.physics.profiles import calculate_vol_avg_of_profile
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -591,6 +594,24 @@ def plot_main_plasma_information(
     add_panel(axis, 0.220, 0.29, 0.130, 0.075, text_density_limit, box_style("pink"))
 
 
+def _profile_volume_average(
+    mfile: MFile, scan: int, prefix: str, *, allow_infinite: bool = False
+) -> float | None:
+    if "n_plasma_profile_elements" not in mfile.data:
+        return None
+    count = int(mfile.data["n_plasma_profile_elements"].get_scan(scan))
+    keys = [f"{prefix}{i}" for i in range(count)]
+    if count < 2 or any(key not in mfile.data for key in keys):
+        return None
+
+    profile = np.array([mfile.data[key].get_scan(scan) for key in keys], dtype=float)
+    if allow_infinite and np.isposinf(profile).all():
+        return float("inf")
+    if not np.isfinite(profile).all():
+        return None
+    return calculate_vol_avg_of_profile(np.linspace(0, 1, count), profile)
+
+
 def plot_detailed_plasma_parameters(axis: Axes, mfile: MFile, scan: int):
     """Function to plot detailed plasma parameters from physics data.
 
@@ -708,6 +729,60 @@ def plot_detailed_plasma_parameters(axis: Axes, mfile: MFile, scan: int):
         " $\\Omega\\mathrm{m}$"
     )
 
+    species = (
+        ("D", "deuteron"),
+        ("T", "triton"),
+        (r"{}^3\mathrm{He}", "helion"),
+        (r"\alpha,\mathrm{th}", "alpha_thermal"),
+    )
+    time_averages = [
+        _profile_volume_average(
+            mfile,
+            scan,
+            f"t_plasma_electron_{name}_equilibration_profile",
+            allow_infinite=True,
+        )
+        for _, name in species
+    ]
+    power_density_averages = [
+        _profile_volume_average(
+            mfile, scan, f"pden_electron_{name}_equilibration_profile_mw"
+        )
+        for _, name in species
+    ]
+    volume = (
+        mfile.data["vol_plasma"].get_scan(scan) if "vol_plasma" in mfile.data else None
+    )
+    if volume is not None and (not np.isfinite(volume) or volume <= 0):
+        volume = None
+    total_powers = [
+        value * volume if value is not None and volume is not None else None
+        for value in power_density_averages
+    ]
+
+    def format_value(value: float | None) -> str:
+        return "N/A" if value is None else f"{value:.3e}"
+
+    textstr_equilibration_time = "$\\mathbf{Equilibration\\ times:}$\n\n" + "\n".join(
+        rf"$\langle\tau_{{e-{label},\mathrm{{eq}}}}\rangle$: {format_value(value)} s"
+        for (label, _), value in zip(species, time_averages, strict=True)
+    )
+    textstr_equilibration_density = (
+        "$\\mathbf{Equilibration\\ power\\ density:}$\n\n"
+        + "\n".join(
+            rf"$\langle p_{{e-{label},\mathrm{{eq}}}}\rangle$: "
+            f"{format_value(value)} MW/m³"
+            for (label, _), value in zip(species, power_density_averages, strict=True)
+        )
+    )
+    textstr_equilibration_power = (
+        "$\\mathbf{Equilibration\\ power:}$\nProfile-integrated\n"
+        + "\n".join(
+            rf"$P_{{e-{label},\mathrm{{eq}}}}$: {format_value(value)} MW"
+            for (label, _), value in zip(species, total_powers, strict=True)
+        )
+    )
+
     light_yellow_box = box_style("lightyellow")
     light_cyan_box = box_style("lightcyan")
     light_green_box = box_style("lightgreen")
@@ -718,11 +793,19 @@ def plot_detailed_plasma_parameters(axis: Axes, mfile: MFile, scan: int):
 
     add_panel(axis, 0.45, 0.45, 0.185, 0.115, textstr_velocities, light_yellow_box)
 
+    add_panel(
+        axis, 0.65, 0.45, 0.30, 0.115, textstr_equilibration_time, light_yellow_box
+    )
+
     add_panel(axis, 0.05, 0.31, 0.185, 0.120, textstr_frequencies, light_cyan_box)
 
     add_panel(axis, 0.25, 0.31, 0.185, 0.120, textstr_coulomb, light_cyan_box)
 
     add_panel(axis, 0.45, 0.31, 0.185, 0.120, textstr_collision_times, light_cyan_box)
+
+    add_panel(
+        axis, 0.65, 0.31, 0.30, 0.120, textstr_equilibration_density, light_cyan_box
+    )
 
     add_panel(axis, 0.05, 0.17, 0.185, 0.115, textstr_collision_freq, light_green_box)
 
@@ -736,6 +819,10 @@ def plot_detailed_plasma_parameters(axis: Axes, mfile: MFile, scan: int):
         0.115,
         textstr_spitzer + "\n" + textstr_resistivity,
         light_green_box,
+    )
+
+    add_panel(
+        axis, 0.65, 0.17, 0.30, 0.115, textstr_equilibration_power, light_green_box
     )
 
     axis.axis("off")

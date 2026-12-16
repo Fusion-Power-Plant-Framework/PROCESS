@@ -3765,17 +3765,19 @@ def test_ion_electron_equilibration_power_density_profile():
 
 
 @pytest.mark.parametrize(
-    ("deuterons", "tritons", "alphas", "expected"),
+    ("deuterons", "tritons", "helions", "alphas", "expected"),
     [
-        (4e19, 4e19, 1e19, -0.11232336205051228),
-        (4e19, 0.0, 0.0, -0.051734156262965646),
-        (0.0, 4e19, 0.0, -0.03455029753418304),
-        (0.0, 0.0, 1e19, -0.026038908253363597),
-        (0.0, 0.0, 0.0, 0.0),
+        (4e19, 4e19, 0.0, 1e19, -0.11232336205051228),
+        (4e19, 0.0, 0.0, 0.0, -0.051734156262965646),
+        (0.0, 4e19, 0.0, 0.0, -0.03455029753418304),
+        (0.0, 0.0, 4e19, 0.0, -0.13822723960055638),
+        (4e19, 4e19, 4e19, 1e19, -0.25055060165106866),
+        (0.0, 0.0, 0.0, 1e19, -0.026038908253363597),
+        (0.0, 0.0, 0.0, 0.0, 0.0),
     ],
 )
 def test_total_ion_electron_equilibration_power_density(
-    deuterons, tritons, alphas, expected
+    deuterons, tritons, helions, alphas, expected
 ):
     result = calculate_total_ion_electron_equilibration_power_density(
         nd_electrons=1e20,
@@ -3783,6 +3785,7 @@ def test_total_ion_electron_equilibration_power_density(
         temp_plasma_ion_kev=12.0,
         nd_deuterons=deuterons,
         nd_tritons=tritons,
+        nd_helions=helions,
         nd_thermal_alphas=alphas,
         plasma_coulomb_log_electron_ion=17.0,
     )
@@ -3796,6 +3799,7 @@ def test_total_ion_electron_equilibration_power_density_sign_and_invalid_density
         "temp_plasma_ion_kev": 10.0,
         "nd_deuterons": 4e19,
         "nd_tritons": 4e19,
+        "nd_helions": 2e19,
         "nd_thermal_alphas": 1e19,
         "plasma_coulomb_log_electron_ion": 17.0,
     }
@@ -3806,7 +3810,7 @@ def test_total_ion_electron_equilibration_power_density_sign_and_invalid_density
         **kwargs
     ) == pytest.approx(0.0)
 
-    kwargs["nd_thermal_alphas"] = -1.0
+    kwargs["nd_helions"] = -1.0
     with pytest.raises(ProcessValueError, match="Ion densities"):
         calculate_total_ion_electron_equilibration_power_density(**kwargs)
 
@@ -3908,7 +3912,10 @@ def test_calculate_debye_length_parametrized(temp_keV, nd, expected):
     assert result == pytest.approx(expected, rel=1e-12)
 
 
-def test_detailed_physics_run_computes_profiles(monkeypatch, physics, process_models):
+@pytest.mark.parametrize("helium3_fraction", [0.0, 0.2])
+def test_detailed_physics_run_computes_profiles(
+    monkeypatch, physics, process_models, helium3_fraction
+):
     # Minimal plasma profile
     plasma = process_models.plasma_profile
     plasma.teprofile.profile_x = np.array([0.0, 0.5, 1.0])
@@ -3916,7 +3923,7 @@ def test_detailed_physics_run_computes_profiles(monkeypatch, physics, process_mo
     plasma.neprofile.profile_x = plasma.teprofile.profile_x
     plasma.neprofile.profile_y = np.array([1.0e19, 2.0e19, 3.0e19])  # m^-3
     plasma.tiprofile.profile_x = plasma.teprofile.profile_x
-    plasma.tiprofile.profile_y = np.array([1.0, 2.0, 3.0])  # keV
+    plasma.tiprofile.profile_y = np.array([0.8, 1.6, 2.4])  # keV
 
     monkeypatch.setattr(
         physics.data.physics,
@@ -3937,6 +3944,7 @@ def test_detailed_physics_run_computes_profiles(monkeypatch, physics, process_mo
     monkeypatch.setattr(physics.data.physics, "f_temp_plasma_ion_electron", 1.0)
     monkeypatch.setattr(physics.data.physics, "f_plasma_fuel_deuterium", 0.5)
     monkeypatch.setattr(physics.data.physics, "f_plasma_fuel_tritium", 0.5)
+    monkeypatch.setattr(physics.data.physics, "f_plasma_fuel_helium3", helium3_fraction)
     monkeypatch.setattr(
         physics.data.physics,
         "nd_plasma_fuel_ions_vol_avg",
@@ -3964,6 +3972,42 @@ def test_detailed_physics_run_computes_profiles(monkeypatch, physics, process_mo
 
     # Run should complete without error and populate physics.data.physics
     dp.run()
+
+    helion_power = physics.data.physics.pden_electron_helion_equilibration_profile_mw
+    helion_time = physics.data.physics.t_plasma_electron_helion_equilibration_profile
+    if helium3_fraction:
+        expected_time = _calculate_electron_ion_equilibration_time(
+            plasma.teprofile.profile_y,
+            plasma.tiprofile.profile_y,
+            plasma.neprofile.profile_y * helium3_fraction,
+            physics.data.physics.plasma_coulomb_log_electron_helion_profile,
+            constants.HELION_MASS,
+            2.0,
+        )
+        assert helion_time == pytest.approx(expected_time)
+        assert np.all(helion_power > 0)
+    else:
+        assert np.all(np.isinf(helion_time))
+        assert helion_power == pytest.approx([0.0, 0.0, 0.0])
+    assert physics.data.physics.pden_ion_electron_equilibration_profile_mw == (
+        pytest.approx(
+            physics.data.physics.pden_electron_deuteron_equilibration_profile_mw
+            + physics.data.physics.pden_electron_triton_equilibration_profile_mw
+            + helion_power
+            + physics.data.physics.pden_electron_alpha_thermal_equilibration_profile_mw
+        )
+    )
+
+    output = {}
+    monkeypatch.setattr(
+        "process.models.physics.physics.po.ovarre",
+        lambda file, description, name, value, *args: output.update({name: value}),
+    )
+    monkeypatch.setattr("process.models.physics.physics.po.oheadr", lambda *args: None)
+    monkeypatch.setattr("process.models.physics.physics.po.osubhd", lambda *args: None)
+    dp.output_detailed_physics()
+    assert output["(t_plasma_electron_helion_equilibration_profile0)"] == helion_time[0]
+    assert output["(pden_electron_helion_equilibration_profile_mw0)"] == helion_power[0]
 
     n = len(plasma.teprofile.profile_y)
     assert physics.data.physics.len_plasma_debye_electron_vol_avg > 0
