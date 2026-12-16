@@ -1178,8 +1178,11 @@ def plot_plasma_composition_bar(axis: plt.Axes, mfile: MFile, scan: int):
             "alpha": 1.0,
         })
         text.set_zorder(10)
+    total_line = None
     if counts:
-        axis.axvline(total, color="red", linestyle="--", linewidth=0.8)
+        total_line = axis.axvline(
+            total, color="red", linestyle="--", linewidth=0.8, label="Total"
+        )
         axis.set_xlim(min(counts) / 10.0, total * 10.0)
     else:
         axis.set_xlim(1.0, 10.0)
@@ -1192,6 +1195,7 @@ def plot_plasma_composition_bar(axis: plt.Axes, mfile: MFile, scan: int):
             mpl.patches.Patch(color=colour_fuel, label="Fuel"),
             mpl.patches.Patch(color=colour_alpha, label="Alpha Particles"),
             mpl.patches.Patch(color=colour_imp, label="Impurities (Z>2)"),
+            *([total_line] if total_line is not None else []),
         ],
         loc="lower right",
     )
@@ -1257,8 +1261,11 @@ def plot_plasma_mass_composition_bar(axis: plt.Axes, mfile: MFile, scan: int):
             "alpha": 1.0,
         })
         text.set_zorder(10)
+    total_line = None
     if counts:
-        axis.axvline(total, color="red", linestyle="--", linewidth=0.8)
+        total_line = axis.axvline(
+            total, color="red", linestyle="--", linewidth=0.8, label="Total"
+        )
         axis.set_xlim(min(counts) / 10.0, total * 10.0)
     else:
         axis.set_xlim(1.0, 10.0)
@@ -1271,6 +1278,7 @@ def plot_plasma_mass_composition_bar(axis: plt.Axes, mfile: MFile, scan: int):
             mpl.patches.Patch(color=colour_fuel, label="Fuel"),
             mpl.patches.Patch(color=colour_alpha, label="Alpha Particles"),
             mpl.patches.Patch(color=colour_imp, label="Impurities (Z>2)"),
+            *([total_line] if total_line is not None else []),
         ],
         loc="lower right",
     )
