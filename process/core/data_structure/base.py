@@ -44,7 +44,11 @@ from process.data_structure.fwbs_variables import FWBSData
 from process.data_structure.global_variables import GlobalData
 from process.data_structure.heat_transport_variables import HeatTransportData
 from process.data_structure.ife_variables import IFEData
-from process.data_structure.impurity_radiation_variables import ImpurityRadiationData
+from process.data_structure.impurity_radiation_variables import (
+    N_IMPURITIY_LOSS_FUNCTION_POINTS,
+    ImpurityRadiationData,
+    IonSpecies,
+)
 from process.data_structure.neoclassics_variables import NeoclassicsData
 from process.data_structure.numerics import FiguresOfMerit, NumericsData, PROCESSRunMode
 from process.data_structure.pf_power_variables import PFPowerData
@@ -69,6 +73,7 @@ from process.data_structure.tfcoil_variables import TFData
 from process.data_structure.times_variables import TimesData
 from process.data_structure.vacuum_variables import VacuumData
 from process.data_structure.water_usage_variables import WaterUseData
+from process.models.physics.impurity_radiation import init_imp_element
 
 # ruff: enable[TC001]
 from process.models.stellarator.initialization import st_init
@@ -127,6 +132,85 @@ class DataStructure:
         ):
             if getattr(self, f.name) is f.default:
                 setattr(self, f.name, ftype())
+
+    @classmethod
+    def from_indat(
+        cls,
+        input_file: Path | str,
+        output_prefix: str | None = None,
+        update_obsolete: bool = False,
+    ):
+        """Initialise from input
+
+        Parameters
+        ----------
+        input_file:
+            PROCESS input file
+        output_prefix:
+            output directory, if not given taken as the same filder as the input
+        update_obsolete:
+            updates obsolete variables in the input file
+        """
+        self = cls()
+
+        input_file = Path(input_file)
+
+        if output_prefix is None:
+            output_prefix = input_file.parent.as_posix()
+        self.globals.output_prefix = output_prefix
+        self.set_input(input_file)
+
+        self.initialise_imprad()
+        # Reads in input file
+        self.init_process(update_obsolete)
+
+        # Order optimisation parameters (arbitrary order in input file)
+        # Ensures consistency and makes output comparisons more straightforward
+        n = int(self.numerics.n_iteration_variables)
+        # [:n] as array always at max size: contains 0s
+        self.numerics.ixc[:n].sort()
+        return self
+
+    def set_input(self, input_file):
+        """Validate and set the input file path.
+
+        Raises
+        ------
+        ValueError
+            If input filename doesn't end in 'IN.DAT'
+        FileNotFoundError
+            If input file not found
+        """
+        # Check input file ends in "IN.DAT", then save prefix
+        # (the part before the IN.DAT)
+        if not input_file.name.endswith("IN.DAT"):
+            raise ValueError("Input filename must end in IN.DAT.")
+
+        # Check input file exists (path specified as CLI argument)
+        input_path = Path(input_file)
+        if not input_path.exists():
+            print("-- Info -- run `process --help` for usage")
+            raise FileNotFoundError(
+                "Input file not found on this path. There is no input file named",
+                input_file,
+                "in the analysis folder",
+            )
+
+        self.globals.fileprefix = input_path.resolve()
+
+    def initialise_imprad(self):
+        """Initialises the impurity radiation data structure
+
+        This routine initialises the impurity radiation data.
+        """
+        for species in IonSpecies:
+            init_imp_element(
+                n_species_index=species,
+                name_label=species.label,
+                len_tab=N_IMPURITIY_LOSS_FUNCTION_POINTS,
+                error=0,
+                data=self,
+            )
 
     def init_process(self, update_obsolete: bool = False):
         """Routine that calls the initialisation routines
