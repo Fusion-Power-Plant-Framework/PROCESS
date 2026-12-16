@@ -29,6 +29,33 @@ __all__ = [
 ]
 
 
+def _plot_helion_profile(
+    axis: Axes, mfile: MFile, scan: int, prefix: str, label: str, color: str
+) -> None:
+    count = int(mfile.data["n_plasma_profile_elements"].get_scan(scan))
+    keys = [f"{prefix}{i}" for i in range(count)]
+    present = [key in mfile.data for key in keys]
+    if not any(present):
+        return
+    if not all(present):
+        missing = next(
+            key for key, exists in zip(keys, present, strict=True) if not exists
+        )
+        raise KeyError(f"Incomplete helium-3 profile: missing {missing}")
+
+    profile = np.array([mfile.data[key].get_scan(scan) for key in keys], dtype=float)
+    valid = np.isfinite(profile) & (profile != 0)
+    if np.any(valid):
+        axis.plot(
+            np.linspace(0, 1, count),
+            np.where(valid, profile, np.nan),
+            color=color,
+            linestyle="-",
+            marker="." if not np.all(valid) else None,
+            label=label,
+        )
+
+
 def plot_plasma_coloumb_logarithms(axis: Axes, mfile_data: MFile, scan: int) -> None:
     """Plot the plasma coloumb logarithms on the given axis."""
     plasma_coulomb_log_electron_electron_profile = [
@@ -84,6 +111,15 @@ def plot_plasma_coloumb_logarithms(axis: Axes, mfile_data: MFile, scan: int) -> 
         color="green",
         linestyle="-",
         label=r"$ln \Lambda_{e-T}$",
+    )
+
+    _plot_helion_profile(
+        axis,
+        mfile_data,
+        scan,
+        "plasma_coulomb_log_electron_helion_profile",
+        r"$ln \Lambda_{e-{}^3He}$",
+        "darkviolet",
     )
 
     axis.plot(
@@ -666,6 +702,146 @@ def plot_ion_slowing_down_time_profile(axis: Axes, mfile_data: MFile, scan: int)
 
     axis.set_yscale("log")
     axis.set_ylabel("Spitzer Slowing Down Time [s]")
+    axis.set_xlabel("$\\rho \\ [r/a]$")
+    axis.grid(True, which="both", linestyle="--", alpha=0.5)
+    axis.minorticks_on()
+    axis.legend()
+
+
+def plot_plasma_equilibration_time_profile(
+    axis: Axes, mfile_data: MFile, scan: int
+) -> None:
+    """Plot the plasma equilibration time on the given axis."""
+    t_plasma_electron_deuteron_equilibration_profile = [
+        mfile_data.data[f"t_plasma_electron_deuteron_equilibration_profile{i}"].get_scan(
+            scan
+        )
+        for i in range(int(mfile_data.data["n_plasma_profile_elements"].get_scan(scan)))
+    ]
+
+    t_plasma_electron_triton_equilibration_profile = [
+        mfile_data.data[f"t_plasma_electron_triton_equilibration_profile{i}"].get_scan(
+            scan
+        )
+        for i in range(int(mfile_data.data["n_plasma_profile_elements"].get_scan(scan)))
+    ]
+
+    t_plasma_electron_alpha_thermal_equilibration_profile = [
+        mfile_data.data[
+            f"t_plasma_electron_alpha_thermal_equilibration_profile{i}"
+        ].get_scan(scan)
+        for i in range(int(mfile_data.data["n_plasma_profile_elements"].get_scan(scan)))
+    ]
+
+    axis.plot(
+        np.linspace(0, 1, len(t_plasma_electron_deuteron_equilibration_profile)),
+        t_plasma_electron_deuteron_equilibration_profile,
+        color="pink",
+        linestyle="-",
+        label=r"$\tau_{e-D,eq}$",
+    )
+
+    axis.plot(
+        np.linspace(0, 1, len(t_plasma_electron_triton_equilibration_profile)),
+        t_plasma_electron_triton_equilibration_profile,
+        color="green",
+        linestyle="-",
+        label=r"$\tau_{e-T,eq}$",
+    )
+
+    _plot_helion_profile(
+        axis,
+        mfile_data,
+        scan,
+        "t_plasma_electron_helion_equilibration_profile",
+        r"$\tau_{e-{}^3He,eq}$",
+        "blue",
+    )
+
+    axis.plot(
+        np.linspace(0, 1, len(t_plasma_electron_alpha_thermal_equilibration_profile)),
+        t_plasma_electron_alpha_thermal_equilibration_profile,
+        color="red",
+        linestyle="-",
+        label=r"$\tau_{e-\alpha,thermal,eq}$",
+    )
+
+    axis.set_yscale("log")
+    axis.set_ylabel("Equilibration Time [s]")
+    axis.set_xlabel("$\\rho \\ [r/a]$")
+    axis.grid(True, which="both", linestyle="--", alpha=0.5)
+    axis.minorticks_on()
+    axis.legend()
+
+
+def plot_plasma_equilibration_power_density_profile(
+    axis: Axes, mfile_data: MFile, scan: int
+) -> None:
+    """Plot the plasma equilibration power density on the given axis."""
+    pden_electron_deuteron_equilibration_profile_mw = [
+        mfile_data.data[f"pden_electron_deuteron_equilibration_profile_mw{i}"].get_scan(
+            scan
+        )
+        for i in range(int(mfile_data.data["n_plasma_profile_elements"].get_scan(scan)))
+    ]
+
+    pden_electron_triton_equilibration_profile_mw = [
+        mfile_data.data[f"pden_electron_triton_equilibration_profile_mw{i}"].get_scan(
+            scan
+        )
+        for i in range(int(mfile_data.data["n_plasma_profile_elements"].get_scan(scan)))
+    ]
+
+    pden_electron_alpha_thermal_equilibration_profile_mw = [
+        mfile_data.data[
+            f"pden_electron_alpha_thermal_equilibration_profile_mw{i}"
+        ].get_scan(scan)
+        for i in range(int(mfile_data.data["n_plasma_profile_elements"].get_scan(scan)))
+    ]
+
+    axis.plot(
+        np.linspace(0, 1, len(pden_electron_deuteron_equilibration_profile_mw)),
+        pden_electron_deuteron_equilibration_profile_mw,
+        color="pink",
+        linestyle="-",
+        label=r"$P_{e-D,eq}$",
+    )
+
+    axis.plot(
+        np.linspace(0, 1, len(pden_electron_triton_equilibration_profile_mw)),
+        pden_electron_triton_equilibration_profile_mw,
+        color="green",
+        linestyle="-",
+        label=r"$P_{e-T,eq}$",
+    )
+
+    if "pden_electron_helion_equilibration_profile_mw0" in mfile_data.data:
+        helion_profile = [
+            mfile_data.data[
+                f"pden_electron_helion_equilibration_profile_mw{i}"
+            ].get_scan(scan)
+            for i in range(
+                int(mfile_data.data["n_plasma_profile_elements"].get_scan(scan))
+            )
+        ]
+        axis.plot(
+            np.linspace(0, 1, len(helion_profile)),
+            helion_profile,
+            color="blue",
+            linestyle="-",
+            label=r"$P_{e-{}^3He,eq}$",
+        )
+
+    axis.plot(
+        np.linspace(0, 1, len(pden_electron_alpha_thermal_equilibration_profile_mw)),
+        pden_electron_alpha_thermal_equilibration_profile_mw,
+        color="red",
+        linestyle="-",
+        label=r"$P_{e-\alpha,thermal,eq}$",
+    )
+
+    axis.set_yscale("linear")
+    axis.set_ylabel("Equilibration Power Density [MW/m³]")
     axis.set_xlabel("$\\rho \\ [r/a]$")
     axis.grid(True, which="both", linestyle="--", alpha=0.5)
     axis.minorticks_on()
