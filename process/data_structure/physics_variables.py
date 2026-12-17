@@ -1605,8 +1605,8 @@ class PhysicsData:
     qstar: float = 0.0
     """Plasma cylindrical safety factor (qcyl)"""
 
-    rad_fraction_sol: float = 0.8
-    """SoL radiation fraction"""
+    f_p_plasma_sol_rad: float = 0.8
+    """Plasma scrape-off layer radiation fraction [-]"""
 
     i_f_p_plasma_sol_rad: int = 0
     """Switch for plasma scrape-off layer radiation fraction model"""
