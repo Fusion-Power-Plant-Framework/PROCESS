@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def check_process(data: DataStructure, _inputs):
+def check_process(data: DataStructure):
     """Routine to reset specific variables if certain options are
     being used
 

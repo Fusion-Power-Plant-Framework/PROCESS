@@ -19,7 +19,7 @@ def test_get_mfile_initial_ixc_values(input_file, tmp_path, data_structure_obj):
     shutil.copy(input_file, tmp_input_file)
 
     iteration_variable_names, iteration_variable_values = get_mfile_initial_ixc_values(
-        Path(tmp_input_file), data_structure_obj
+        Path(tmp_input_file)
     )
 
     assert iteration_variable_names[0] == "b_plasma_toroidal_on_axis"

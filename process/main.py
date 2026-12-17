@@ -340,7 +340,7 @@ class SingleRun:
                     "No input file or data structure object provided"
                 )
 
-            output_prefix = self.set_filenames(filepath_out, Path(input_file))
+            output_prefix = self.set_filenames(filepath_out or Path(input_file))
             self.data = DataStructure.from_indat(
                 Path(input_file), output_prefix, update_obsolete
             )
@@ -366,11 +366,9 @@ class SingleRun:
         self.finish()
         self.append_input()
 
-    def set_filenames(
-        self, filepath_out: Path | str | None, input_file: Path | None = None
-    ) -> str:
+    def set_filenames(self, filepath_out: Path | str) -> str:
         """Validate the input filename and create other filenames from it."""
-        filepath = Path(filepath_out or input_file)
+        filepath = Path(filepath_out)
         self.filename_prefix = (
             filepath.name.replace("IN.DAT", "").replace("MFILE.DAT", "")
         ).strip()

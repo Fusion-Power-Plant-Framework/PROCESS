@@ -127,11 +127,27 @@ class DataStructure:
 
     def __post_init__(self):
         """Set up the data structure"""
+        no_fields = len(fields(self))
+        count = 0
         for f, ftype in zip(
             fields(self), get_type_hints(type(self)).values(), strict=True
         ):
             if getattr(self, f.name) is f.default:
                 setattr(self, f.name, ftype())
+                count += 1
+
+        if count != no_fields:
+            self._post_post_init()
+
+    def _post_post_init(self):
+        self.initialise_imprad()
+
+        self.init_process(self.globals.output_prefix)
+
+        # Order optimisation parameters (arbitrary order in input file)
+        # Ensures consistency and makes output comparisons more straightforward
+        # [:n] as array always at max size: contains 0s
+        self.numerics.ixc[: self.numerics.n_iteration_variables].sort()
 
     @classmethod
     def from_indat(
@@ -153,25 +169,25 @@ class DataStructure:
         """
         self = cls()
 
-        input_file = Path(input_file)
+        input_file = self.set_input(input_file)
 
         if output_prefix is None:
             output_prefix = input_file.parent.as_posix()
+
+        self.globals.fileprefix = input_file.as_posix()
         self.globals.output_prefix = output_prefix
-        self.set_input(input_file)
 
-        self.initialise_imprad()
-        # Reads in input file
-        self.init_process(update_obsolete)
+        # InDat reads in and updates obsolete variables if requested
+        self.parse_input_file(
+            InDat(filename=input_file, update_obsolete=update_obsolete)
+        )
 
-        # Order optimisation parameters (arbitrary order in input file)
-        # Ensures consistency and makes output comparisons more straightforward
-        n = int(self.numerics.n_iteration_variables)
-        # [:n] as array always at max size: contains 0s
-        self.numerics.ixc[:n].sort()
+        self._post_post_init()
+
         return self
 
-    def set_input(self, input_file):
+    @staticmethod
+    def set_input(input_file: Path | str):
         """Validate and set the input file path.
 
         Raises
@@ -183,11 +199,11 @@ class DataStructure:
         """
         # Check input file ends in "IN.DAT", then save prefix
         # (the part before the IN.DAT)
-        if not input_file.name.endswith("IN.DAT"):
+        input_path = Path(input_file)
+        if not input_path.name.endswith("IN.DAT"):
             raise ValueError("Input filename must end in IN.DAT.")
 
         # Check input file exists (path specified as CLI argument)
-        input_path = Path(input_file)
         if not input_path.exists():
             print("-- Info -- run `process --help` for usage")
             raise FileNotFoundError(
@@ -196,7 +212,7 @@ class DataStructure:
                 "in the analysis folder",
             )
 
-        self.globals.fileprefix = input_path.resolve()
+        return input_path.resolve()
 
     def initialise_imprad(self):
         """Initialises the impurity radiation data structure
@@ -212,7 +228,7 @@ class DataStructure:
                 data=self,
             )
 
-    def init_process(self, update_obsolete: bool = False):
+    def init_process(self, output_prefix: str):
         """Routine that calls the initialisation routines
 
         This routine calls the main initialisation routines that set
@@ -223,13 +239,7 @@ class DataStructure:
         iteration_variables.initialise_iteration_variables(self)
 
         # Creating and open the files MFile and OUTFile
-        process_output.OutputFileManager.open_files(self.globals.output_prefix)
-
-        filename = self.globals.fileprefix
-        # InDat reads in and updates obsolete variables if requested
-        in_dat = InDat(filename=filename, update_obsolete=update_obsolete)
-
-        inputs = self.parse_input_file(in_dat)
+        process_output.OutputFileManager.open_files(output_prefix)
 
         # Set active constraints
         self.set_active_constraints()
@@ -238,7 +248,7 @@ class DataStructure:
         self.set_device_type()
 
         # Check input data for errors/ambiguities
-        check_input.check_process(self, inputs)
+        check_input.check_process(self)
 
         self.write_outfile_header()
 

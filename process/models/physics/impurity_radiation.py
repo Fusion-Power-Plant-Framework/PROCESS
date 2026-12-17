@@ -47,21 +47,6 @@ SPECIES_POWER_ATTRIBUTES = (
 )
 
 
-def initialise_imprad(data: DataStructure):
-    """Initialises the impurity radiation data structure
-
-    This routine initialises the impurity radiation data.
-    """
-    for species in IonSpecies:
-        init_imp_element(
-            n_species_index=species,
-            name_label=species.label,
-            len_tab=N_IMPURITIY_LOSS_FUNCTION_POINTS,
-            error=0,
-            data=data,
-        )
-
-
 @dataclasses.dataclass
 class ImpurityDataHeader:
     """Represents a header or metadata section of an impurity data

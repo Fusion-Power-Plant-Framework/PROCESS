@@ -13,6 +13,7 @@ Notes
 import ast
 import copy
 import sys
+from pathlib import Path
 from re import sub
 
 from process.core.data_structure import obsolete_vars as ov
@@ -916,7 +917,7 @@ class InDat:
     """
 
     def __init__(
-        self, filename: str, start_line: int = 0, update_obsolete: bool = False
+        self, filename: str | Path, start_line: int = 0, update_obsolete: bool = False
     ):
         """Initialise class
 

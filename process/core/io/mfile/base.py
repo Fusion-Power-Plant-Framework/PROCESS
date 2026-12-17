@@ -625,7 +625,7 @@ def get_unit(variable_desc):
     return None
 
 
-def get_mfile_initial_ixc_values(file_path: Path, data: DataStructure):
+def get_mfile_initial_ixc_values(file_path: Path):
     """Initialise the input file and obtain the initial values of the iteration variables
 
     Parameters
@@ -638,9 +638,7 @@ def get_mfile_initial_ixc_values(file_path: Path, data: DataStructure):
     This method initialises a SingleRun. At present, this involves mutating the global
     data structure so it is not safe to run this method during a PROCESS run.
     """
-    from process.main import SingleRun  # noqa:PLC0415
-
-    SingleRun(file_path.as_posix(), data_structure=data)
+    data = DataStructure.from_indat(file_path)
     iteration_variables.load_iteration_variables(data)
 
     iteration_variable_names = []
