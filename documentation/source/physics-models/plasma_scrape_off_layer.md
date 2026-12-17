@@ -178,6 +178,64 @@ $$
 
 ------------
 
+## Integral Power Decay Length | `_integral_power_decay_length()`
+
+The integral power decay length $\lambda_{\text{int}}$ is an effective width of the
+heat-flux profile. It is the width of a rectangle with the same peak heat flux and
+integrated heat flux as the profile. For a background-subtracted profile $q(x)$, its
+definition is [^nille_2016]:
+
+$$
+\lambda_{\text{int}} = \frac{\displaystyle\int_{-\infty}^{\infty} q(x)\,\mathrm{d}x}{q_{\text{peak}}}
+$$
+
+Here $x$ is the radial coordinate mapped to the outer midplane and $q_{\text{peak}}$
+is the maximum of the background-subtracted profile. The integration covers the
+profile on both sides of the separatrix. The definition assumes the same coordinate
+and flux convention are used in both the integral and the peak.
+
+For an unbroadened upstream exponential profile, with $x=0$ at the separatrix,
+
+$$
+q_{\text{u}}(x) =
+\begin{cases}
+q_0\exp(-x/\lambda_q), & x \geq 0,\\
+0, & x < 0.
+\end{cases}
+$$
+
+The integral is $q_0\lambda_q$ and the peak is $q_0$, so
+$\lambda_{\text{int}} = \lambda_q$ when there is no divertor spreading.
+
+The Eich target profile models additional divertor spreading by convolving the
+exponential with a normalized Gaussian of width parameter $S$ [^nille_2016]:
+
+$$
+q(x) = \int_0^\infty q_0 e^{-x'/\lambda_q}
+\frac{1}{\sqrt{\pi}S}
+\exp\left[-\frac{(x-x')^2}{S^2}\right]\,\mathrm{d}x'.
+$$
+
+This normalized convolution preserves the integrated profile, $q_0\lambda_q$, but
+reduces its peak by spreading the heat over a wider region. The integral length
+therefore increases. Rather than finding the peak of the convolution for each case,
+the model uses the approximation [^nille_2016]:
+
+$$
+\lambda_{\text{int}} \simeq \lambda_q + 1.64S.
+$$
+
+The factor 1.64 is part of this approximation, not an exact result for every profile.
+Both $\lambda_q$ and $S$ must be expressed in the same coordinates and units;
+the function takes lengths in metres mapped to the midplane. For example,
+$\lambda_q=2\,\text{mm}$ and $S=1\,\text{mm}$ give
+$\lambda_{\text{int}}\simeq3.64\,\text{mm}$. This is an effective width, not the
+physical extent of the target or its wetted area.
+
+-----------
+
+[^nille_2016]: D. Nille, B. Sieglin and T. Eich, “Analytic 1D Approximation of the Divertor Broadening S in the Divertor Region for Conductive Heat Transport,” 2016, https://arxiv.org/abs/1610.04148.
+
 [^eich_2013]: T. Eich et al., “Scaling of the tokamak near the scrape-off layer H-mode power width and implications for ITER,” Nuclear Fusion, vol. 53, no. 9 p. 093031, Aug. 2013, doi: 10.1088/0029-5515/53/9/093031.
 
 [^mast_2014]: A. J. Thornton and A. Kirk, “Scaling of the scrape-off layer width during inter-ELM H modes on MAST as measured by infrared thermography,”

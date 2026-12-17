@@ -254,6 +254,29 @@ def _upstream_sol_outboard_parallel_area(
     )
 
 
+def _integral_power_decay_length(
+    len_div_power_spreading: float, len_plasma_sol_power_decay: float
+) -> float:
+    """
+    Calculate the integral power decay length (λ_int) [m].
+
+    Parameters
+    ----------
+    len_div_power_spreading :
+        Divertor power spreading length (S) [m].
+    len_plasma_sol_power_decay :
+        SOL power decay length (λ_q) [m].
+
+    Returns
+    -------
+    :
+        Integral power decay length (λᵢₙₜ) [m].
+
+
+    """
+    return len_plasma_sol_power_decay + 1.64 * len_div_power_spreading
+
+
 def _outboard_midplane_near_sol_radial_profile(
     rmajor: float,
     rminor: float,
