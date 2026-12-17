@@ -237,7 +237,7 @@ def _divtart_heat_load(p_plasma_separatrix_mw: float, areadv: float) -> float:
 def _divwade_divertor_heat_load(
     rmajor: float,
     rminor: float,
-    aspect: float,
+    len_plasma_sol_power_decay: float,
     b_plasma_toroidal_on_axis: float,
     b_plasma_poloidal_average: float,
     p_plasma_separatrix_mw: float,
@@ -261,8 +261,8 @@ def _divwade_divertor_heat_load(
         Plasma major radius [m].
     rminor :
         Plasma minor radius [m].
-    aspect :
-        Tokamak aspect ratio.
+    len_plasma_sol_power_decay :
+        SOL power decay length [m].
     b_plasma_toroidal_on_axis :
         Toroidal field [T].
     b_plasma_poloidal_average :
@@ -296,15 +296,6 @@ def _divwade_divertor_heat_load(
 
     Bt_omp = -b_plasma_toroidal_on_axis * rmajor / r_omp
 
-    # Eich scaling for lambda_q
-    lambda_eich = (
-        1.35
-        * p_plasma_separatrix_mw**-0.02
-        * rmajor**0.04
-        * b_plasma_poloidal_average**-0.92
-        * aspect**0.42
-    )
-
     # Spreading factor
     spread_fact = (
         0.12
@@ -315,7 +306,7 @@ def _divwade_divertor_heat_load(
     )
 
     # SOL width
-    lambda_int = lambda_eich + 1.64 * spread_fact
+    lambda_int = len_plasma_sol_power_decay + 1.64 * spread_fact
 
     # Flux angle on midplane
     alpha_mid = np.degrees(np.atan(Bp_omp / Bt_omp))
@@ -427,17 +418,17 @@ class Divertor(Model):
             == DivertorHeatLoadModel.WADE
         ):
             self.divwade(
-                self.data.physics.rmajor,
-                self.data.physics.rminor,
-                self.data.physics.aspect,
-                self.data.physics.b_plasma_toroidal_on_axis,
-                self.data.physics.b_plasma_surface_poloidal_average,
-                self.data.physics.p_plasma_separatrix_mw,
-                self.data.divertor.f_div_flux_expansion,
-                self.data.physics.nd_plasma_separatrix_electron,
-                self.data.divertor.deg_div_field_plate,
-                self.data.physics.rad_fraction_sol,
-                self.data.physics.f_p_div_lower_separatrix,
+                rmajor=self.data.physics.rmajor,
+                rminor=self.data.physics.rminor,
+                len_plasma_sol_power_decay=self.data.physics.len_sol_outboard_power_decay,
+                b_plasma_toroidal_on_axis=self.data.physics.b_plasma_toroidal_on_axis,
+                b_plasma_poloidal_average=self.data.physics.b_plasma_surface_poloidal_average,
+                p_plasma_separatrix_mw=self.data.physics.p_plasma_separatrix_mw,
+                f_div_flux_expansion=self.data.divertor.f_div_flux_expansion,
+                nd_plasma_separatrix_electron=self.data.physics.nd_plasma_separatrix_electron,
+                deg_div_field_plate=self.data.divertor.deg_div_field_plate,
+                rad_fraction_sol=self.data.physics.rad_fraction_sol,
+                f_p_div_lower_separatrix=self.data.physics.f_p_div_lower_separatrix,
                 output=output,
             )
             return
@@ -577,7 +568,7 @@ class Divertor(Model):
         self,
         rmajor: float,
         rminor: float,
-        aspect: float,
+        len_plasma_sol_power_decay: float,
         b_plasma_toroidal_on_axis: float,
         b_plasma_poloidal_average: float,
         p_plasma_separatrix_mw: float,
@@ -604,8 +595,8 @@ class Divertor(Model):
             Plasma major radius [m].
         rminor :
             Plasma minor radius [m].
-        aspect :
-            Tokamak aspect ratio.
+        len_plasma_sol_power_decay :
+            SOL power decay length [m].
         b_plasma_toroidal_on_axis :
             Toroidal field [T].
         b_plasma_poloidal_average :
@@ -629,18 +620,18 @@ class Divertor(Model):
             Divertor heat load for a tight aspect ratio machine.
         """
         self.data.divertor.pflux_div_heat_load_mw = _divwade_divertor_heat_load(
-            rmajor,
-            rminor,
-            aspect,
-            b_plasma_toroidal_on_axis,
-            b_plasma_poloidal_average,
-            p_plasma_separatrix_mw,
-            f_div_flux_expansion,
-            nd_plasma_separatrix_electron,
-            deg_div_field_plate,
-            rad_fraction_sol,
-            f_p_div_lower_separatrix,
-            self.data.divertor.n_divertors,
+            rmajor=rmajor,
+            rminor=rminor,
+            len_plasma_sol_power_decay=len_plasma_sol_power_decay,
+            b_plasma_toroidal_on_axis=b_plasma_toroidal_on_axis,
+            b_plasma_poloidal_average=b_plasma_poloidal_average,
+            p_plasma_separatrix_mw=p_plasma_separatrix_mw,
+            f_div_flux_expansion=f_div_flux_expansion,
+            nd_plasma_separatrix_electron=nd_plasma_separatrix_electron,
+            deg_div_field_plate=deg_div_field_plate,
+            rad_fraction_sol=rad_fraction_sol,
+            f_p_div_lower_separatrix=f_p_div_lower_separatrix,
+            n_divertors=self.data.divertor.n_divertors,
         )
 
         if output:
