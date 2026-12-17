@@ -236,11 +236,9 @@ def _divtart_heat_load(p_plasma_separatrix_mw: float, areadv: float) -> float:
 
 def _divwade_divertor_heat_load(
     rmajor: float,
-    rminor: float,
     len_plasma_sol_power_decay: float,
     len_div_power_spreading: float,
-    b_plasma_toroidal_on_axis: float,
-    b_plasma_poloidal_average: float,
+    deg_b_plasma_flux_midplane: float,
     p_plasma_separatrix_mw: float,
     f_div_flux_expansion: float,
     deg_div_field_plate: float,
@@ -259,16 +257,12 @@ def _divwade_divertor_heat_load(
     ----------
     rmajor :
         Plasma major radius [m].
-    rminor :
-        Plasma minor radius [m].
     len_plasma_sol_power_decay :
         SOL power decay length [m].
     len_div_power_spreading :
         Divertor power spreading length [m].
-    b_plasma_toroidal_on_axis :
-        Toroidal field [T].
-    b_plasma_poloidal_average :
-        Poloidal field [T].
+    deg_b_plasma_flux_midplane :
+        Magnetic field line angle at the midplane [degrees].
     p_plasma_separatrix_mw :
         Power to divertor [MW].
     f_div_flux_expansion :
@@ -288,22 +282,11 @@ def _divwade_divertor_heat_load(
         Divertor heat load [MW/m²]. For two divertors, the higher of the
         lower and upper split heat loads; otherwise the base load.
     """
-    # Radius on midplane
-    r_omp = rmajor + rminor
-
-    # B fields on midplane
-    Bp_omp = -b_plasma_poloidal_average * rmajor / r_omp
-
-    Bt_omp = -b_plasma_toroidal_on_axis * rmajor / r_omp
-
     # SOL width
     lambda_int = len_plasma_sol_power_decay + 1.64 * len_div_power_spreading
 
-    # Flux angle on midplane
-    alpha_mid = np.degrees(np.atan(Bp_omp / Bt_omp))
-
     # Flux angle in the divertor
-    alpha_div = f_div_flux_expansion * alpha_mid
+    alpha_div = f_div_flux_expansion * deg_b_plasma_flux_midplane
 
     # Tilt of the separatrix relative to the target in the poloidal plane
     theta_div = np.asin((1 + 1 / alpha_div**2) * np.sin(np.radians(deg_div_field_plate)))
@@ -410,11 +393,9 @@ class Divertor(Model):
         ):
             self.divwade(
                 rmajor=self.data.physics.rmajor,
-                rminor=self.data.physics.rminor,
                 len_plasma_sol_power_decay=self.data.physics.len_sol_outboard_power_decay,
                 len_div_power_spreading=self.data.physics.len_div_outboard_lower_power_spreading,
-                b_plasma_toroidal_on_axis=self.data.physics.b_plasma_toroidal_on_axis,
-                b_plasma_poloidal_average=self.data.physics.b_plasma_surface_poloidal_average,
+                deg_b_plasma_flux_midplane=self.data.physics.deg_b_plasma_outboard_flux_midplane,
                 p_plasma_separatrix_mw=self.data.physics.p_plasma_separatrix_mw,
                 f_div_flux_expansion=self.data.divertor.f_div_flux_expansion,
                 deg_div_field_plate=self.data.divertor.deg_div_field_plate,
@@ -558,11 +539,9 @@ class Divertor(Model):
     def divwade(
         self,
         rmajor: float,
-        rminor: float,
         len_plasma_sol_power_decay: float,
         len_div_power_spreading: float,
-        b_plasma_toroidal_on_axis: float,
-        b_plasma_poloidal_average: float,
+        deg_b_plasma_flux_midplane: float,
         p_plasma_separatrix_mw: float,
         f_div_flux_expansion: float,
         deg_div_field_plate: float,
@@ -584,16 +563,10 @@ class Divertor(Model):
         ----------
         rmajor :
             Plasma major radius [m].
-        rminor :
-            Plasma minor radius [m].
         len_plasma_sol_power_decay :
             SOL power decay length [m].
         len_div_power_spreading :
             Divertor power spreading length [m].
-        b_plasma_toroidal_on_axis :
-            Toroidal field [T].
-        b_plasma_poloidal_average :
-            Poloidal field [T].
         p_plasma_separatrix_mw :
             Power to divertor [MW].
         f_div_flux_expansion :
@@ -612,11 +585,9 @@ class Divertor(Model):
         """
         self.data.divertor.pflux_div_heat_load_mw = _divwade_divertor_heat_load(
             rmajor=rmajor,
-            rminor=rminor,
             len_plasma_sol_power_decay=len_plasma_sol_power_decay,
             len_div_power_spreading=len_div_power_spreading,
-            b_plasma_toroidal_on_axis=b_plasma_toroidal_on_axis,
-            b_plasma_poloidal_average=b_plasma_poloidal_average,
+            deg_b_plasma_flux_midplane=deg_b_plasma_flux_midplane,
             p_plasma_separatrix_mw=p_plasma_separatrix_mw,
             f_div_flux_expansion=f_div_flux_expansion,
             deg_div_field_plate=deg_div_field_plate,
