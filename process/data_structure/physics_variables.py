@@ -2005,6 +2005,9 @@ class PhysicsData:
     len_div_outboard_lower_power_spreading: float = 0.0
     """Power spreading length/factor at the outboard lower divertor target (S) [m]"""
 
+    len_div_outboard_lower_integral_power_decay: float = 0.0
+    """Integral power decay length at the outboard lower divertor target (λᵢₙₜ) [m]"""
+
     fusrat: float = 0.0
 
 

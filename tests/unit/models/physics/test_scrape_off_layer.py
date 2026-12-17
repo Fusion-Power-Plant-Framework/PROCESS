@@ -1,7 +1,21 @@
 import numpy as np
 import pytest
 
-from process.models.physics.scrape_off_layer import ScrapeOffLayer
+from process.models.physics.scrape_off_layer import (
+    ScrapeOffLayer,
+    _integral_power_decay_length,
+)
+
+
+@pytest.mark.parametrize(
+    ("spreading", "decay_length", "expected"),
+    [(0.001, 0.002, 0.00364), (0.0, 0.002, 0.002)],
+)
+def test_integral_power_decay_length(spreading, decay_length, expected):
+    """The integral width includes divertor spreading, and reduces to lambda_q."""
+    assert _integral_power_decay_length(
+        len_div_power_spreading=spreading, len_plasma_sol_power_decay=decay_length
+    ) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize(

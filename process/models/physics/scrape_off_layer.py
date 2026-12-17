@@ -8,6 +8,7 @@ import scipy
 from process.core import constants
 from process.core import process_output as po
 from process.core.model import Model
+from process.data_structure.divertor_variables import DivertorFluxExpansionModel
 from process.data_structure.physics_variables import OutboardSOLPowerDecayLengthModel
 
 logger = logging.getLogger(__name__)
@@ -575,6 +576,11 @@ class ScrapeOffLayer(Model):
             self.data.physics.len_div_outboard_lower_scarabosio15_power_spreading
         )
 
+        self.data.physics.len_div_outboard_lower_integral_power_decay = _integral_power_decay_length(  # noqa: E501
+            len_div_power_spreading=self.data.physics.len_div_outboard_lower_power_spreading,
+            len_plasma_sol_power_decay=self.data.physics.len_sol_outboard_power_decay,
+        )
+
     def output(self) -> None:
         """Output plasma scrape off layer physics information."""
         po.oheadr(self.outfile, "Plasma Scrape Off Layer")
@@ -694,6 +700,18 @@ class ScrapeOffLayer(Model):
             "(len_div_outboard_lower_scarabosio15_power_spreading)",
             self.data.physics.len_div_outboard_lower_scarabosio15_power_spreading,
         )
+
+        po.oblnkl(self.outfile)
+        po.ocmmnt(self.outfile, "----------------------------")
+        po.osubhd(self.outfile, "Integral Power Decay Length (λᵢₙₜ):")
+
+        po.ovarre(
+            self.outfile,
+            "Outboard lower divertor integral power decay length (λᵢₙₜ) [m]",
+            "(len_div_outboard_lower_integral_power_decay)",
+            self.data.physics.len_div_outboard_lower_integral_power_decay,
+        )
+
         po.oblnkl(self.outfile)
         po.ocmmnt(self.outfile, "----------------------------")
         po.oblnkl(self.outfile)
@@ -703,6 +721,14 @@ class ScrapeOffLayer(Model):
             "(fₓ)",
             "(f_b_div_outboard_lower_flux_expansion)",
             self.data.physics.f_b_div_outboard_lower_flux_expansion,
+        )
+        po.ocmmnt(
+            self.outfile,
+            "-> "
+            + DivertorFluxExpansionModel(
+                self.data.divertor.i_b_div_flux_expansion
+            ).description
+            + " ",
         )
 
     # Compatibility wrappers: public static-method API used by callers and tests.

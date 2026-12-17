@@ -236,8 +236,7 @@ def _divtart_heat_load(p_plasma_separatrix_mw: float, areadv: float) -> float:
 
 def _divwade_divertor_heat_load(
     rmajor: float,
-    len_plasma_sol_power_decay: float,
-    len_div_power_spreading: float,
+    len_div_integral_power_decay: float,
     deg_b_plasma_flux_midplane: float,
     p_plasma_separatrix_mw: float,
     f_div_flux_expansion: float,
@@ -257,10 +256,8 @@ def _divwade_divertor_heat_load(
     ----------
     rmajor :
         Plasma major radius [m].
-    len_plasma_sol_power_decay :
-        SOL power decay length [m].
-    len_div_power_spreading :
-        Divertor power spreading length [m].
+    len_div_integral_power_decay :
+        Integral power decay length at the divertor target (λᵢₙₜ) [m].
     deg_b_plasma_flux_midplane :
         Magnetic field line angle at the midplane [degrees].
     p_plasma_separatrix_mw :
@@ -282,9 +279,6 @@ def _divwade_divertor_heat_load(
         Divertor heat load [MW/m²]. For two divertors, the higher of the
         lower and upper split heat loads; otherwise the base load.
     """
-    # SOL width
-    lambda_int = len_plasma_sol_power_decay + 1.64 * len_div_power_spreading
-
     # Flux angle in the divertor
     alpha_div = f_div_flux_expansion * deg_b_plasma_flux_midplane
 
@@ -293,7 +287,12 @@ def _divwade_divertor_heat_load(
 
     # Wetted area
     area_wetted = (
-        2 * np.pi * rmajor * lambda_int * f_div_flux_expansion * np.sin(theta_div)
+        2
+        * np.pi
+        * rmajor
+        * len_div_integral_power_decay
+        * f_div_flux_expansion
+        * np.sin(theta_div)
     )
 
     # Divertor heat load
@@ -393,8 +392,7 @@ class Divertor(Model):
         ):
             self.divwade(
                 rmajor=self.data.physics.rmajor,
-                len_plasma_sol_power_decay=self.data.physics.len_sol_outboard_power_decay,
-                len_div_power_spreading=self.data.physics.len_div_outboard_lower_power_spreading,
+                len_div_integral_power_decay=self.data.physics.len_div_outboard_lower_integral_power_decay,
                 deg_b_plasma_flux_midplane=self.data.physics.deg_b_plasma_outboard_flux_midplane,
                 p_plasma_separatrix_mw=self.data.physics.p_plasma_separatrix_mw,
                 f_div_flux_expansion=self.data.divertor.f_div_flux_expansion,
@@ -539,8 +537,7 @@ class Divertor(Model):
     def divwade(
         self,
         rmajor: float,
-        len_plasma_sol_power_decay: float,
-        len_div_power_spreading: float,
+        len_div_integral_power_decay: float,
         deg_b_plasma_flux_midplane: float,
         p_plasma_separatrix_mw: float,
         f_div_flux_expansion: float,
@@ -563,10 +560,8 @@ class Divertor(Model):
         ----------
         rmajor :
             Plasma major radius [m].
-        len_plasma_sol_power_decay :
-            SOL power decay length [m].
-        len_div_power_spreading :
-            Divertor power spreading length [m].
+        len_div_integral_power_decay :
+            Integral power decay length at the divertor target (λᵢₙₜ) [m].
         p_plasma_separatrix_mw :
             Power to divertor [MW].
         f_div_flux_expansion :
@@ -585,8 +580,7 @@ class Divertor(Model):
         """
         self.data.divertor.pflux_div_heat_load_mw = _divwade_divertor_heat_load(
             rmajor=rmajor,
-            len_plasma_sol_power_decay=len_plasma_sol_power_decay,
-            len_div_power_spreading=len_div_power_spreading,
+            len_div_integral_power_decay=len_div_integral_power_decay,
             deg_b_plasma_flux_midplane=deg_b_plasma_flux_midplane,
             p_plasma_separatrix_mw=p_plasma_separatrix_mw,
             f_div_flux_expansion=f_div_flux_expansion,
