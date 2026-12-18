@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from matplotlib.ticker import AutoMinorLocator
+from scipy.optimize import brentq
 
 from process.models import superconductors
 from process.models.superconductors import SuperconductorModel
@@ -252,7 +253,46 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
             return
         scale = j_crit / reference
 
-    bs = np.unique(np.append(np.linspace(0.3 * b_op, 1.6 * b_op, 80), b_op))
+    b_max = 1.6 * b_op
+    if model == SuperconductorModel.BI2212:
+        b_max_valid = np.nextafter(104.0 * np.exp(-0.168 * (t_op - 4.2)), 0.0)
+        b_max = min(b_max, b_max_valid)
+    elif model in {
+        SuperconductorModel.ITER_NB3SN,
+        SuperconductorModel.USER_DEFINED_NB3SN,
+        SuperconductorModel.WST_NB3SN,
+    }:
+        b_max_valid = b_limit
+    else:
+        b_max_valid = b_c0
+
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        while b_max < b_max_valid:
+            current = evaluate(np.float64(b_max), np.float64(t_op)) * scale
+            if not np.isfinite(current):
+                logger.warning("Cannot extend TF critical surface: invalid field value")
+                break
+            if current <= j_op:
+                break
+            b_max = min(1.5 * b_max, b_max_valid)
+
+    bs = np.unique(np.append(np.linspace(0.3 * b_op, b_max, 80), b_op))
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        j_field = np.array([evaluate(b, np.float64(t_op)) * scale for b in bs])
+        crossings = np.flatnonzero(
+            (j_field[:-1] >= j_op)
+            & (j_field[1:] <= j_op)
+            & (j_field[:-1] > j_field[1:])
+            & (bs[:-1] >= b_op)
+        )
+        if crossings.size:
+            i = crossings[0]
+            crossing = brentq(
+                lambda b: evaluate(np.float64(b), np.float64(t_op)) * scale - j_op,
+                bs[i],
+                bs[i + 1],
+            )
+            bs = np.unique(np.append(bs, crossing))
     ts = np.unique(
         np.append(
             np.linspace(
@@ -334,7 +374,10 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
             operating, j_op / 1e6, "*", color="tab:red", markersize=12, label="Operating"
         )
         crossings = np.flatnonzero(
-            (values[:-1] >= j_op) & (values[1:] < j_op) & (x[:-1] >= operating)
+            (values[:-1] >= j_op)
+            & (values[1:] <= j_op)
+            & (values[:-1] > values[1:])
+            & (x[:-1] >= operating)
         )
         if crossings.size:
             i = crossings[0]
