@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from enum import IntEnum, unique
 from types import DynamicClassAttribute
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.core.exceptions import ProcessValueError
 
@@ -248,6 +249,7 @@ def _jcrit_rebco_validity(temp_conductor: float, b_conductor: float) -> bool:
     return validity
 
 
+@jax.jit
 def _jcrit_rebco_kernel(
     temp_conductor: float, b_conductor: float, temp_c0_max: float, b_c20_max: float
 ) -> float:
@@ -328,18 +330,16 @@ def jcrit_rebco(
 
     Returns
     -------
-    :
-        A tuple containing:
-        - j_critical:
+    j_critical:
             Critical current density in the superconductor [A/m²].
-        - validity:
-            A boolean indicating whether the input parameters are within the
-            valid range.
-        - b_c20max:
-            Upper critical field [T] for the superconductor
-            at zero temperature and strain.
-        - temp_c0max:
-            Critical temperature [K] at zero field and strain.
+    validity:
+        A boolean indicating whether the input parameters are within the
+        valid range.
+    b_c20max:
+        Upper critical field [T] for the superconductor
+        at zero temperature and strain.
+    temp_c0max:
+        Critical temperature [K] at zero field and strain.
 
     Notes
     -----
@@ -362,6 +362,7 @@ def jcrit_rebco(
     return j_critical, validity, b_c20_max, temp_c0_max
 
 
+@jax.jit
 def itersc(
     temp_conductor: float,
     b_conductor: float,
@@ -387,11 +388,12 @@ def itersc(
 
     Returns
     -------
-    :
-        A tuple containing:
-        - j_critical: Critical current density in the superconductor [A/m²].
-        - b_critical: Critical field [T].
-        - temp_critical: Critical temperature [K].
+    j_critical:
+        Critical current density in the superconductor [A/m²].
+    b_critical:
+        Critical field [T].
+    temp_critical:
+        Critical temperature [K].
 
     Notes
     -----
@@ -440,13 +442,14 @@ def itersc(
     # ITER parameters are for the current in a single strand,
     # not per unit area, so scalefac converts to current density.
     # Convert from mm² to m².
-    scalefac = np.pi * (0.5 * diter) ** 2 * (1.0 - f_a_strand_copper) / 1.0e6
+    scalefac = jnp.pi * (0.5 * diter) ** 2 * (1.0 - f_a_strand_copper) / 1.0e6
 
     j_critical = j_scaling / scalefac
 
     return j_critical, b_critical, temp_critical
 
 
+@jax.jit
 def jcrit_nbti(
     temp_conductor: float,
     b_conductor: float,
@@ -472,10 +475,10 @@ def jcrit_nbti(
 
     Returns
     -------
-    :
-        A tuple containing:
-        - jcrit: Critical current density in the superconductor [A/m²].
-        - tcrit: Critical temperature [K].
+    jcrit:
+        Critical current density in the superconductor [A/m²].
+    tcrit:
+        Critical temperature [K].
 
     Notes
     -----
@@ -500,10 +503,12 @@ def jcrit_nbti(
     bratio = b_conductor / b_c20max
 
     # Critical temperature (K) at field
-    temp_critical = (
-        (temp_c0max * (1.0 - bratio) ** 0.59)
-        if bratio < 1
-        else (temp_c0max * (1.0 - bratio))
+    temp_critical = jax.lax.cond(
+        bratio < 1,
+        lambda b, t: t * (1.0 - b) ** 0.59,
+        lambda b, t: t * (1.0 - b),
+        bratio,
+        temp_c0max,
     )
 
     # Reduced temperature
@@ -515,6 +520,7 @@ def jcrit_nbti(
     return j_critical, temp_critical
 
 
+@jax.jit
 def bi2212(b_conductor, jstrand, temp_conductor, f_strain):
     """Fitted parameterization to Bi-2212 superconductor properties.
 
@@ -540,10 +546,10 @@ def bi2212(b_conductor, jstrand, temp_conductor, f_strain):
 
     Returns
     -------
-    :
-        A tuple containing:
-        - j_critical: Critical current density in strand [A/m²].
-        - temp_margin: Temperature margin [K].
+    j_critical:
+        Critical current density in strand [A/m²].
+    temp_margin:
+        Temperature margin [K].
 
     Raises
     ------
@@ -565,11 +571,11 @@ def bi2212(b_conductor, jstrand, temp_conductor, f_strain):
     conductor,” May 06, 2013.
     https://www.researchgate.net/publication/236627864_A_transformative_superconducting_magnet_technology_for_fields_well_above_30_T_using_isotropic_round_wire_multifilament_Bi2Sr2CaCu2O8-x_conductor
     """
-    b = b_conductor / np.exp(-0.168 * (temp_conductor - 4.2))
+    b = b_conductor / jnp.exp(-0.168 * (temp_conductor - 4.2))
 
     #  Engineering (i.e. strand) critical current density (A/m2)
 
-    j_critical = f_strain * (1.175e9 * np.exp(-0.02115 * b) - 1.288e8)
+    j_critical = f_strain * (1.175e9 * jnp.exp(-0.02115 * b) - 1.288e8)
 
     #  Temperature margin (K)
     #  Simple inversion of above calculation, using actual current density
@@ -578,15 +584,27 @@ def bi2212(b_conductor, jstrand, temp_conductor, f_strain):
     temp_margin = (
         1.0
         / 0.168
-        * np.log(
-            np.log(1.175e9 / (jstrand / f_strain + 1.288e8)) / (0.02115 * b_conductor)
+        * jnp.log(
+            jnp.log(1.175e9 / (jstrand / f_strain + 1.288e8)) / (0.02115 * b_conductor)
         )
         + 4.2
         - temp_conductor
     )
 
-    #  Check if ranges of validity have been violated
+    jax.debug.callback(_bi2212_outside_range, temp_conductor, b_conductor, b)
 
+    return j_critical, temp_margin
+
+
+def _bi2212_outside_range(temp_conductor, b_conductor, b):
+    """
+    Check if ranges of validity have been violated
+
+    Raises
+    ------
+    ProcessValueError
+        if outside valid range
+    """
     if (temp_conductor > 20.0) or (b_conductor < 6.0) or (b > 104.0):
         raise ProcessValueError(
             "Fit extrapolated outside of range of validity",
@@ -595,9 +613,8 @@ def bi2212(b_conductor, jstrand, temp_conductor, f_strain):
             b=b,
         )
 
-    return j_critical, temp_margin
 
-
+@jax.jit
 def gl_nbti(
     temp_conductor: float,
     b_conductor: float,
@@ -623,11 +640,12 @@ def gl_nbti(
 
     Returns
     -------
-    :
-        A tuple containing:
-        - j_critical : Critical current density in the superconductor [A/m²].
-        - b_critical : Critical magnetic field [T].
-        - t_critical : Critical temperature [K].
+    j_critical :
+        Critical current density in the superconductor [A/m²].
+    b_critical :
+        Critical magnetic field [T].
+    t_critical :
+        Critical temperature [K].
 
     References
     ----------
@@ -674,26 +692,20 @@ def gl_nbti(
     t_critical = t_e
 
     # Critical current density (A/m2)
-    if b_reduced <= 1.0:
-        j_critical = (
-            a_e
-            * (t_e * (1 - t_reduced**2)) ** 2
-            * b_critical ** (n - 3)
-            * b_reduced ** (p - 1)
-            * (1 - b_reduced) ** q
-        )
-    else:  # Fudge to yield negative single valued function of Jc for fields above Bc2
-        j_critical = (
-            a_e
-            * (t_e * (1 - t_reduced**2)) ** 2
-            * b_critical ** (n - 3)
-            * b_reduced ** (p - 1)
-            * (1 - b_reduced) ** 1.0
-        )
+    # Fudge to yield negative single valued function of Jc for fields above Bc2
+    exp = jnp.minimum(q, 1.0)
+    j_critical = (
+        a_e
+        * (t_e * (1 - t_reduced**2)) ** 2
+        * b_critical ** (n - 3)
+        * b_reduced ** (p - 1)
+        * (1 - b_reduced) ** exp
+    )
 
     return j_critical, b_critical, t_critical
 
 
+@jax.jit
 def gl_rebco(
     temp_conductor: float,
     b_conductor: float,
@@ -720,11 +732,12 @@ def gl_rebco(
 
     Returns
     -------
-    :
-        Tuple containing:
-        - j_critical: Critical current density in superconductor [A/m²].
-        - b_critical: Critical magnetic field [T].
-        - temp_critical: Critical temperature [K].
+    j_critical:
+        Critical current density in superconductor [A/m²].
+    b_critical:
+        Critical magnetic field [T].
+    temp_critical:
+        Critical temperature [K].
 
     References
     ----------
@@ -794,6 +807,7 @@ def gl_rebco(
     return j_critical, b_critical, temp_critical
 
 
+@jax.jit
 def hijc_rebco(
     temp_conductor: float,
     b_conductor: float,
@@ -826,11 +840,12 @@ def hijc_rebco(
 
     Returns
     -------
-    :
-        Tuple containing:
-        - j_critical: Critical current density in superconductor [A/m²].
-        - b_critical: Critical field [T].
-        - temp_critical: Critical temperature [K].
+    j_critical:
+        Critical current density in superconductor [A/m²].
+    b_critical:
+        Critical field [T].
+    temp_critical:
+        Critical temperature [K].
 
     Notes
     -----
@@ -888,21 +903,20 @@ def hijc_rebco(
     # However, negative jcrit is permissible (I think).
     # So when bcrit < bmax, I reverse the sign of the bracket,
     # giving a negative but real value of jcrit.
+    maybe_invt_b_crit = jax.lax.cond(
+        b_critical > b_conductor,
+        lambda cd, cr: 1 - cd / cr,
+        lambda cd, cr: cd / cr - 1,
+        b_conductor,
+        b_critical,
+    )
 
-    if b_critical > b_conductor:
-        cur_critical = (
-            (a_t / b_conductor)
-            * b_critical**b
-            * (b_conductor / b_critical) ** p
-            * (1 - b_conductor / b_critical) ** q
-        )
-    else:
-        cur_critical = (
-            (a_t / b_conductor)
-            * b_critical**b
-            * (b_conductor / b_critical) ** p
-            * (b_conductor / b_critical - 1) ** q
-        )
+    cur_critical = (
+        (a_t / b_conductor)
+        * b_critical**b
+        * (b_conductor / b_critical) ** p
+        * maybe_invt_b_crit**q
+    )
 
     # Critical current times HTS area: default area is width 4mm times HTS layer
     # thickness 1 um, divided by the tape area to provide engineering Jc per tape,!
@@ -918,6 +932,7 @@ def hijc_rebco(
     return j_critical, b_critical, temp_critical
 
 
+@jax.jit
 def western_superconducting_nb3sn(
     temp_conductor: float,
     b_conductor: float,
@@ -943,11 +958,12 @@ def western_superconducting_nb3sn(
 
     Returns
     -------
-    :
-        A tuple containing:
-        - j_critical: Critical current density in the superconductor [A/m²].
-        - b_crititical: Critical field [T].
-        - temp_critical: Critical temperature [K].
+    j_critical:
+        Critical current density in the superconductor [A/m²].
+    b_crititical:
+        Critical field [T].
+    temp_critical:
+        Critical temperature [K].
 
     Notes
     -----
@@ -999,6 +1015,7 @@ def western_superconducting_nb3sn(
     return j_critical, b_critical, t_critical
 
 
+@jax.jit
 def _bottura_strain_scaling(
     c_a1: float,
     c_a2: float,
@@ -1030,18 +1047,19 @@ def _bottura_strain_scaling(
 
     Returns
     -------
-    :
-        A tuple containing:
-        - strfun: Strain function [dimensionless].
-        - b_c20_eps: Strain-adjusted critical field [T] at zero temperature.
-        - temp_c0_eps: Strain-adjusted critical temperature [K] at zero field.
+    strfun:
+        Strain function [dimensionless].
+    b_c20_eps:
+        Strain-adjusted critical field [T] at zero temperature.
+    temp_c0_eps:
+        Strain-adjusted critical temperature [K] at zero field.
 
     """
-    epsilon_sh = (c_a2 * epsilon_0a) / (np.sqrt(c_a1**2 - c_a2**2))
+    epsilon_sh = (c_a2 * epsilon_0a) / (jnp.sqrt(c_a1**2 - c_a2**2))
 
     # Strain function
     # 0.83 < s < 1.0, for -0.005 < strain < 0.005
-    strfun = np.sqrt(epsilon_sh**2 + epsilon_0a**2) - np.sqrt(
+    strfun = jnp.sqrt(epsilon_sh**2 + epsilon_0a**2) - jnp.sqrt(
         (epsilon - epsilon_sh) ** 2 + epsilon_0a**2
     )
     strfun = strfun * c_a1 - (c_a2 * epsilon)
@@ -1058,6 +1076,7 @@ def _bottura_strain_scaling(
     return strfun, b_c20_eps, temp_c0_eps
 
 
+@jax.jit
 def _bottura_scaling_kernel(
     csc: float,
     p: float,
@@ -1095,11 +1114,12 @@ def _bottura_scaling_kernel(
 
     Returns
     -------
-    :
-        A tuple containing:
-        - jscaling: Critical current density scaling factor [A/m²].
-        - bcrit: Critical field [T].
-        - tcrit: Critical temperature [K].
+    jscaling:
+        Critical current density scaling factor [A/m²].
+    bcrit:
+        Critical field [T].
+    tcrit:
+        Critical temperature [K].
 
     Notes
     -----
@@ -1148,33 +1168,53 @@ def _bottura_scaling_kernel(
     jc1 = (csc / b_conductor) * strfun
 
     # Check if we are inside the critical surface
-    if (
+    j_scaling, b_critical = jax.lax.cond(
         (f_temp_conductor_critical_no_field > 0)
         and (f_temp_conductor_critical_no_field < 1)
         and (b_conductor > 0)
         and (b_conductor < b_critical)
-        and (b_critical > 0)
-    ):
-        # Reduced field at given strain and temperature
-        b_reduced = b_conductor / b_critical
-
-        jc2 = (1.0 - f_temp_conductor_critical_no_field**1.52) * (
-            1.0 - f_temp_conductor_critical_no_field**2
-        )
-        jc3 = b_reduced**p * (1.0 - b_reduced) ** q
-        j_scaling = jc1 * jc2 * jc3
-
-    else:
-        # Outside the critical surface.
-        # We construct a simple function that is always negative and
-        # becomes more negative as field and temperature increase.
-        jc2 = f_temp_conductor_critical_no_field
-        jc3 = b_conductor / max(b_critical, 1.0e-8)
-        j_scaling = -abs(jc1 * jc2 * jc3)
-
+        and (b_critical > 0),
+        _inside_bottura_critical_surface,
+        _outside_bottura_critical_surface,
+        b_conductor,
+        b_critical,
+        f_temp_conductor_critical_no_field,
+        jc1,
+        p,
+        q,
+    )
     return j_scaling, b_critical, temp_critical
 
 
+@jax.jit
+def _inside_bottura_critical_surface(
+    b_conductor, b_critical, f_temp_conductor_critical_no_field, jc1, p, q
+):
+    # Reduced field at given strain and temperature
+    b_reduced = b_conductor / b_critical
+
+    jc2 = (1.0 - f_temp_conductor_critical_no_field**1.52) * (
+        1.0 - f_temp_conductor_critical_no_field**2
+    )
+    jc3 = b_reduced**p * (1.0 - b_reduced) ** q
+    j_scaling = jc1 * jc2 * jc3
+    return j_scaling, b_critical
+
+
+@jax.jit
+def _outside_bottura_critical_surface(
+    b_conductor, b_critical, f_temp_conductor_critical_no_field, jc1, _p, _q
+):
+    # Outside the critical surface.
+    # We construct a simple function that is always negative and
+    # becomes more negative as field and temperature increase.
+    jc2 = f_temp_conductor_critical_no_field
+    jc3 = b_conductor / max(b_critical, 1.0e-8)
+    j_scaling = -abs(jc1 * jc2 * jc3)
+    return j_scaling, b_critical
+
+
+@jax.jit
 def bottura_scaling(
     csc: float,
     p: float,
@@ -1221,11 +1261,12 @@ def bottura_scaling(
 
     Returns
     -------
-    :
-        A tuple containing:
-        - jscaling: Critical current density scaling factor [A/m²].
-        - bcrit: Critical field [T].
-        - tcrit: Critical temperature [K].
+    jscaling:
+        Critical current density scaling factor [A/m²].
+    bcrit:
+        Critical field [T].
+    tcrit:
+        Critical temperature [K].
 
     Notes
     -----
@@ -1243,6 +1284,18 @@ def bottura_scaling(
     strfun, b_c20_eps, temp_c0_eps = _bottura_strain_scaling(
         c_a1, c_a2, epsilon_0a, epsilon, b_c20max, temp_c0max
     )
+
+    jax.debug.callback(
+        _log_bottura_outside_strain, temp_conductor, temp_c0_eps, b_conductor, b_c20_eps
+    )
+
+    return _bottura_scaling_kernel(
+        csc, p, q, strfun, temp_conductor, b_conductor, b_c20_eps, temp_c0_eps
+    )
+
+
+def _log_bottura_outside_strain(temp_conductor, temp_c0_eps, b_conductor, b_c20_eps):
+
     # If input temperature is over the strain adjusted critical temperature then
     # report error
     if temp_conductor / temp_c0_eps >= 1.0:
@@ -1259,11 +1312,9 @@ def bottura_scaling(
             b_conductor,
             b_c20_eps,
         )
-    return _bottura_scaling_kernel(
-        csc, p, q, strfun, temp_conductor, b_conductor, b_c20_eps, temp_c0_eps
-    )
 
 
+@jax.tree_util.register_dataclass
 @dataclass
 class CroCoCableGeometry:
     """Dataclass holding CroCo cable geometry parameters"""
@@ -1290,6 +1341,7 @@ class CroCoCableGeometry:
     """Height of the tape stack in the CroCo strand (m)"""
 
 
+@jax.jit
 def _croco_cable_geometry_kernel(
     dia_croco_strand: float,
     dx_croco_strand_copper: float,
@@ -1330,18 +1382,18 @@ def _croco_cable_geometry_kernel(
     dr_hts_tape = scaling * 3.75e-3
 
     # Calculate the height of HTS tapes in the CroCo strand
-    dx_croco_strand_tape_stack = np.sqrt(
+    dx_croco_strand_tape_stack = jnp.sqrt(
         dia_croco_strand_tape_region**2 - dr_hts_tape**2
     )
     # Number of HTS tapes in the CroCo strand
-    n_croco_strand_hts_tapes = np.floor(
+    n_croco_strand_hts_tapes = jnp.floor(
         dx_croco_strand_tape_stack / dx_hts_tape_total
     ).astype(int)
 
     # Area of copper in the CroCo strand (copper tube + copper in HTS tapes)
     a_croco_strand_copper_total = (
-        np.pi * dx_croco_strand_copper * dia_croco_strand
-        - np.pi * dx_croco_strand_copper**2
+        jnp.pi * dx_croco_strand_copper * dia_croco_strand
+        - jnp.pi * dx_croco_strand_copper**2
         + dx_hts_tape_copper * dr_hts_tape * n_croco_strand_hts_tapes
     )
     # Area of Hastelloy in the CroCo strand
@@ -1350,14 +1402,14 @@ def _croco_cable_geometry_kernel(
     )
     # Area of solder in the CroCo strand surrounding the HTS tapes
     a_croco_strand_solder = (
-        np.pi / 4.0 * dia_croco_strand_tape_region**2
+        jnp.pi / 4.0 * dia_croco_strand_tape_region**2
         - dx_croco_strand_tape_stack * dr_hts_tape
     )
 
     # Area of REBCO in the CroCo strand
     a_croco_strand_rebco = dx_hts_tape_rebco * dr_hts_tape * n_croco_strand_hts_tapes
     # Total area of the CroCo strand
-    a_croco_strand = np.pi / 4.0 * dia_croco_strand**2
+    a_croco_strand = jnp.pi / 4.0 * dia_croco_strand**2
 
     return CroCoCableGeometry(
         dia_croco_strand_tape_region=dia_croco_strand_tape_region,
@@ -1373,6 +1425,7 @@ def _croco_cable_geometry_kernel(
     )
 
 
+@jax.jit
 def calculate_croco_cable_geometry(
     dia_croco_strand: float,
     dx_croco_strand_copper: float,
@@ -1416,11 +1469,19 @@ def calculate_croco_cable_geometry(
         dx_hts_tape_copper,
         dx_hts_tape_hastelloy,
     )
-    if geometry.dia_croco_strand_tape_region <= 0.0:
-        logger.error("Negative inner CroCo cable diameter")
+    jax.debug.callback(
+        _log_negative_croco_diameter, geometry.dia_croco_strand_tape_region
+    )
+
     return geometry
 
 
+def _log_negative_croco_diameter(tape_region):
+    if tape_region <= 0.0:
+        logger.error("Negative inner CroCo cable diameter")
+
+
+@jax.jit
 def cable_critical_current_density(
     j_crit_sc: float, f_copper: float, f_void: float
 ) -> float:
@@ -1434,6 +1495,7 @@ def cable_critical_current_density(
     return j_crit_sc * (1.0 - f_copper) * (1.0 - f_void)
 
 
+@jax.jit
 def _current_density_margin(
     j_superconductor_critical: float, j_superconductor: float
 ) -> float:
@@ -1458,6 +1520,7 @@ def _current_density_margin(
     return j_superconductor_critical - j_superconductor
 
 
+@jax.jit
 def superconductor_current_density_margin(
     temp_superconductor: float,
     i_superconductor_type: int,
