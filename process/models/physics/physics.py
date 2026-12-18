@@ -7,7 +7,6 @@ from enum import IntEnum, unique
 from types import DynamicClassAttribute
 from typing import TYPE_CHECKING
 
-import numba as nb
 import numpy as np
 
 import process.models.physics.fusion_reactions as reactions
@@ -21,16 +20,16 @@ from process.data_structure.physics_variables import (
     PlasmaIgnitionModel,
 )
 from process.data_structure.stellarator_variables import StellaratorModel
-from process.models.physics import impurity_radiation
+from process.models.physics import exhaust, impurity_radiation, plasma_fields
 from process.models.physics.bootstrap_current import BootstrapCurrentFractionModel
 from process.models.physics.current_drive import (
     CurrentDriveMethodType,
     CurrentDriveModel,
 )
 from process.models.physics.exhaust import (
-    _psep_over_r_metric,
-    _separatrix_power,
-    calculate_brunner_divertor_power_splits,
+    brunner_divertor_power_splits,
+    psep_over_r_metric,
+    separatrix_power,
 )
 from process.models.physics.plasma_profiles import (
     _parabolic_density_weighted_temperature_factor as _parabolic_profile_factor,
@@ -66,7 +65,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-@nb.jit(nopython=True, cache=True)
 def calculate_cylindrical_safety_factor(
     rmajor: float,
     rminor: float,
@@ -114,7 +112,6 @@ def calculate_cylindrical_safety_factor(
     )
 
 
-@nb.jit(nopython=True, cache=True)
 def rether(
     alphan,
     alphat,
@@ -172,7 +169,6 @@ def rether(
 # -----------------------------------------------------
 
 
-@nb.jit(nopython=True, cache=True)
 def ps_fraction_scene(beta: float) -> float:
     """Calculate the Pfirsch-Schlüter fraction based on the SCENE fit by Tim Hender
     2019.
@@ -222,7 +218,6 @@ def _calculate_current_profile_index_wesson(qstar: float, q0: float) -> float:
     return qstar / q0 - 1.0
 
 
-@nb.njit(cache=True)
 def _phyaux(
     aspect: float,
     nd_plasma_fuel_ions_vol_avg: float,
@@ -282,7 +277,6 @@ def _phyaux(
     )
 
 
-@nb.njit(cache=True)
 def _calculate_plasma_masses(
     m_fuel_amu: float,
     m_ions_total_amu: float,
@@ -1332,14 +1326,14 @@ class Physics(Model):
         self.plasma_profile.run()
 
         # Calculate total magnetic field [T]
-        self.data.physics.b_plasma_total = self.fields.calculate_total_magnetic_field(
+        self.data.physics.b_plasma_total = plasma_fields.total_magnetic_field(
             b_plasma_toroidal=self.data.physics.b_plasma_toroidal_on_axis,
             b_plasma_poloidal=self.data.physics.b_plasma_surface_poloidal_average,
         )
 
         # Calculate the inboard and outboard toroidal field
         self.data.physics.b_plasma_inboard_toroidal = (
-            self.fields.calculate_plasma_inboard_toroidal_field(
+            plasma_fields.plasma_inboard_toroidal_field(
                 b_plasma_toroidal_on_axis=self.data.physics.b_plasma_toroidal_on_axis,
                 rmajor=self.data.physics.rmajor,
                 rminor=self.data.physics.rminor,
@@ -1347,7 +1341,7 @@ class Physics(Model):
         )
 
         self.data.physics.b_plasma_outboard_toroidal = (
-            self.fields.calculate_plasma_outboard_toroidal_field(
+            plasma_fields.plasma_outboard_toroidal_field(
                 b_plasma_toroidal_on_axis=self.data.physics.b_plasma_toroidal_on_axis,
                 rmajor=self.data.physics.rmajor,
                 rminor=self.data.physics.rminor,
@@ -1355,30 +1349,26 @@ class Physics(Model):
         )
 
         # Calculate total magnetic field at the outboard [T]
-        self.data.physics.b_plasma_outboard_total = (
-            self.fields.calculate_total_magnetic_field(
-                b_plasma_toroidal=self.data.physics.b_plasma_outboard_toroidal,
-                b_plasma_poloidal=self.data.physics.b_plasma_surface_poloidal_average,
-            )
+        self.data.physics.b_plasma_outboard_total = plasma_fields.total_magnetic_field(
+            b_plasma_toroidal=self.data.physics.b_plasma_outboard_toroidal,
+            b_plasma_poloidal=self.data.physics.b_plasma_surface_poloidal_average,
         )
 
         # Calculate total magnetic field at the inboard [T]
-        self.data.physics.b_plasma_inboard_total = (
-            self.fields.calculate_total_magnetic_field(
-                b_plasma_toroidal=self.data.physics.b_plasma_inboard_toroidal,
-                b_plasma_poloidal=self.data.physics.b_plasma_surface_poloidal_average,
-            )
+        self.data.physics.b_plasma_inboard_total = plasma_fields.total_magnetic_field(
+            b_plasma_toroidal=self.data.physics.b_plasma_inboard_toroidal,
+            b_plasma_poloidal=self.data.physics.b_plasma_surface_poloidal_average,
         )
 
         self.data.physics.deg_b_plasma_outboard_flux_midplane = (
-            self.fields.calculate_plasma_magnetic_flux_angle(
+            plasma_fields.plasma_magnetic_flux_angle(
                 b_plasma_toroidal=self.data.physics.b_plasma_outboard_toroidal,
                 b_plasma_poloidal=self.data.physics.b_plasma_surface_poloidal_average,
             )
         )
 
         self.data.physics.deg_b_plasma_inboard_flux_midplane = (
-            self.fields.calculate_plasma_magnetic_flux_angle(
+            plasma_fields.plasma_magnetic_flux_angle(
                 b_plasma_toroidal=self.data.physics.b_plasma_inboard_toroidal,
                 b_plasma_poloidal=self.data.physics.b_plasma_surface_poloidal_average,
             )
@@ -1388,7 +1378,7 @@ class Physics(Model):
         # Calculate the toroidal field profile across the plasma (1/R dependence)
         # Double element size to include both sides of the plasma
         self.data.physics.b_plasma_toroidal_profile = (
-            self.fields.calculate_toroidal_field_profile(
+            plasma_fields.toroidal_field_profile(
                 b_plasma_toroidal_on_axis=self.data.physics.b_plasma_toroidal_on_axis,
                 rmajor=self.data.physics.rmajor,
                 rminor=self.data.physics.rminor,
@@ -1568,11 +1558,7 @@ class Physics(Model):
 
         # Calculate fusion power + components from the thermal plasma
 
-        self.plasma_reactions.deuterium_branching(
-            self.data.physics.temp_plasma_ion_vol_avg_kev
-        )
-        self.plasma_reactions.calculate_fusion_rates()
-        self.plasma_reactions.set_physics_variables()
+        self.plasma_reactions.run()
 
         # Calculate neutral beam slowing down effects and beam-target fusion.
         # Neglected if there is no beam current or the plasma is ignited.
@@ -1582,8 +1568,7 @@ class Physics(Model):
             or CurrentDriveModel(self.data.current_drive.i_hcd_secondary).method
             == CurrentDriveMethodType.NEUTRAL_BEAM
         ):
-            self.beam_reactions.calculate_beam_fusion()
-            self.beam_reactions.set_physics_variables()
+            self.beam_reactions.run()
 
         # Combine the plasma-only and beam-target fusion contributions
         self.data.physics.p_plasma_dt_mw = _integrated_power(
@@ -1698,7 +1683,7 @@ class Physics(Model):
             else 0.0
         )
 
-        self.data.physics.p_plasma_separatrix_mw = _separatrix_power(
+        self.data.physics.p_plasma_separatrix_mw = separatrix_power(
             f_p_alpha_plasma_deposited=self.data.physics.f_p_alpha_plasma_deposited,
             p_alpha_total_mw=self.data.physics.p_alpha_total_mw,
             p_non_alpha_charged_mw=self.data.physics.p_non_alpha_charged_mw,
@@ -1707,13 +1692,13 @@ class Physics(Model):
             p_plasma_rad_mw=self.data.physics.p_plasma_rad_mw,
         )
 
-        self.data.physics.p_plasma_separatrix_rmajor_mw = _psep_over_r_metric(
+        self.data.physics.p_plasma_separatrix_rmajor_mw = psep_over_r_metric(
             p_plasma_separatrix_mw=self.data.physics.p_plasma_separatrix_mw,
             rmajor=self.data.physics.rmajor,
         )
 
         self.data.physics.p_div_bt_q_aspect_rmajor_mw = (
-            self.exhaust.calculate_eu_demo_re_attachment_metric(
+            exhaust.calculate_eu_demo_re_attachment_metric(
                 p_plasma_separatrix_mw=self.data.physics.p_plasma_separatrix_mw,
                 b_plasma_toroidal_on_axis=self.data.physics.b_plasma_toroidal_on_axis,
                 q95=self.data.physics.q95,
@@ -1909,7 +1894,7 @@ class Physics(Model):
             _separatrix_radial_separation(self.data.physics.f_p_div_lower_separatrix)
         )
 
-        div_power_plits = calculate_brunner_divertor_power_splits(
+        div_power_plits = brunner_divertor_power_splits(
             dr_outboard_midplane_sep=self.data.physics.dr_plasma_outboard_midplane_separatrix_separation,
             len_plasma_sol_outboard_power_decay=self.data.physics.len_sol_outboard_power_decay,
             len_plasma_sol_inboard_power_decay=self.data.physics.len_sol_inboard_power_decay,
@@ -1964,11 +1949,9 @@ class Physics(Model):
                 p_hcd_injected_total_mw=self.data.current_drive.p_hcd_injected_total_mw,
             )
         )
-        self.data.physics.f_p_plasma_separatrix_rad = (
-            self.exhaust.calculate_radiation_fraction(
-                p_plasma_rad_mw=self.data.physics.p_plasma_rad_mw,
-                p_plasma_heating_mw=self.data.physics.p_plasma_heating_total_mw,
-            )
+        self.data.physics.f_p_plasma_separatrix_rad = exhaust.radiation_fraction(
+            p_plasma_rad_mw=self.data.physics.p_plasma_rad_mw,
+            p_plasma_heating_mw=self.data.physics.p_plasma_heating_total_mw,
         )
 
         self.data.physics.rad_fraction_total = _total_radiation_fraction(
@@ -2341,7 +2324,6 @@ class Physics(Model):
         # ======================================================================
 
     @staticmethod
-    @nb.njit(cache=True)
     def phyaux(
         aspect: float,
         nd_plasma_fuel_ions_vol_avg: float,
@@ -3801,7 +3783,6 @@ class Physics(Model):
             )
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_plasma_masses(
         m_fuel_amu: float,
         m_ions_total_amu: float,
@@ -4013,7 +3994,6 @@ class BetaComponentLimits(IntEnum):
         return self._full_name_
 
 
-@nb.njit(cache=True)
 def _calculate_plasma_beta(
     pres_plasma: float | np.ndarray, b_field: float | np.ndarray
 ) -> float | np.ndarray:
@@ -4036,7 +4016,6 @@ def _calculate_plasma_beta(
     return 2 * constants.RMU0 * pres_plasma / (b_field**2)
 
 
-@nb.njit(cache=True)
 def _calculate_beta_norm_max_wesson(ind_plasma_internal_norm: float) -> float:
     """Calculate the Wesson normalsied beta upper limit.
 
@@ -4070,7 +4049,6 @@ def _calculate_beta_norm_max_wesson(ind_plasma_internal_norm: float) -> float:
     return 4 * ind_plasma_internal_norm
 
 
-@nb.njit(cache=True)
 def _calculate_beta_norm_max_original(eps: float) -> float:
     """Calculate the original scaling law normalsied beta upper limit.
 
@@ -4091,7 +4069,6 @@ def _calculate_beta_norm_max_original(eps: float) -> float:
     return 2.7 * (1.0 + 5.0 * eps**3.5)
 
 
-@nb.njit(cache=True)
 def _calculate_beta_norm_max_menard(eps: float) -> float:
     """Calculate the Menard normalsied beta upper limit.
 
@@ -4121,7 +4098,6 @@ def _calculate_beta_norm_max_menard(eps: float) -> float:
     return 3.12 + 3.5 * eps**1.7
 
 
-@nb.njit(cache=True)
 def _calculate_beta_norm_max_tholerus(
     c_beta: float, pres_plasma_on_axis: float, pres_plasma_vol_avg: float
 ) -> float:
@@ -4168,7 +4144,6 @@ def _calculate_beta_norm_max_tholerus(
     )
 
 
-@nb.njit(cache=True)
 def _calculate_beta_norm_max_stambaugh(
     f_c_plasma_bootstrap: float, kappa: float, aspect: float
 ) -> float:
@@ -4215,7 +4190,6 @@ def _calculate_beta_norm_max_stambaugh(
     )
 
 
-@nb.njit(cache=True)
 def _calculate_normalised_beta(
     beta: float, rminor: float, c_plasma: float, b_field: float
 ) -> float:
@@ -4246,7 +4220,6 @@ def _calculate_normalised_beta(
     return 1.0e8 * (beta * rminor * b_field) / c_plasma
 
 
-@nb.njit(cache=True)
 def _calculate_plasma_energy_from_beta(
     beta: float, b_field: float, vol_plasma: float
 ) -> float:
@@ -4271,7 +4244,6 @@ def _calculate_plasma_energy_from_beta(
     return (1.5 * beta * b_field**2) / (2.0 * constants.RMU0) * vol_plasma
 
 
-@nb.njit(cache=True)
 def _calculate_beta_limit_from_norm(
     b_plasma_toroidal_on_axis: float,
     beta_norm_max: float,
@@ -4330,7 +4302,6 @@ def _calculate_beta_limit_from_norm(
     )
 
 
-@nb.njit(cache=True)
 def _calculate_poloidal_beta(
     b_plasma_total: float, b_plasma_poloidal_average: float, beta: float
 ) -> float:
@@ -4358,7 +4329,6 @@ def _calculate_poloidal_beta(
     return beta * (b_plasma_total / b_plasma_poloidal_average) ** 2
 
 
-@nb.njit(cache=True)
 def _external_plasma_inductance(eps: float, kappa: float, rmajor: float) -> float:
     """Return external inductance (H), Hirshman and Neilson (1986).
 
@@ -4371,7 +4341,6 @@ def _external_plasma_inductance(eps: float, kappa: float, rmajor: float) -> floa
     return rmajor * constants.RMU0 * aeps * (1.0 - eps) / (1.0 - eps + beps * kappa)
 
 
-@nb.njit(cache=True)
 def _calculate_volt_second_requirements(
     csawth: float,
     eps: float,
@@ -4421,7 +4390,6 @@ def _calculate_volt_second_requirements(
     )
 
 
-@nb.njit(cache=True)
 def _calculate_normalised_internal_inductance_iter_3(
     b_plasma_poloidal_vol_avg: float, c_plasma: float, vol_plasma: float, rmajor: float
 ) -> float:
@@ -4463,7 +4431,6 @@ def _calculate_normalised_internal_inductance_iter_3(
     )
 
 
-@nb.njit(cache=True)
 def _calculate_internal_inductance_menard(kappa: float) -> float:
     """Calculate the Menard plasma normalized internal inductance.
 
@@ -4493,7 +4460,6 @@ def _calculate_internal_inductance_menard(kappa: float) -> float:
     return 3.4 - kappa
 
 
-@nb.njit(cache=True)
 def _calculate_internal_inductance_wesson(alphaj: float) -> float:
     """Calculate the Wesson plasma normalized internal inductance.
 
@@ -4523,7 +4489,6 @@ def _calculate_internal_inductance_wesson(alphaj: float) -> float:
     return np.log(1.65 + 0.89 * alphaj)
 
 
-@nb.njit(cache=True)
 def _fast_alpha_thermal_beta(
     b_plasma_poloidal_average: float,
     b_plasma_toroidal_on_axis: float,
@@ -4545,7 +4510,6 @@ def _fast_alpha_thermal_beta(
     )
 
 
-@nb.njit(cache=True)
 def _fast_alpha_ipdg89(
     nd_plasma_fuel_ions_vol_avg: float,
     nd_plasma_electrons_vol_avg: float,
@@ -4568,7 +4532,6 @@ def _fast_alpha_ipdg89(
     )
 
 
-@nb.njit(cache=True)
 def _fast_alpha_ward(
     nd_plasma_fuel_ions_vol_avg: float,
     nd_plasma_electrons_vol_avg: float,
@@ -4596,7 +4559,6 @@ def _fast_alpha_ward(
     )
 
 
-@nb.njit(cache=True)
 def _scale_fast_alpha_beta(
     beta_thermal: float,
     fact: float,
@@ -4881,7 +4843,6 @@ class PlasmaBeta(Model):
         )
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_plasma_beta(
         pres_plasma: float | np.ndarray, b_field: float | np.ndarray
     ) -> float | np.ndarray:
@@ -4889,25 +4850,21 @@ class PlasmaBeta(Model):
         return _calculate_plasma_beta(pres_plasma, b_field)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_beta_norm_max_wesson(ind_plasma_internal_norm: float) -> float:
         """Forward to :func:`_calculate_beta_norm_max_wesson`."""
         return _calculate_beta_norm_max_wesson(ind_plasma_internal_norm)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_beta_norm_max_original(eps: float) -> float:
         """Forward to :func:`_calculate_beta_norm_max_original`."""
         return _calculate_beta_norm_max_original(eps)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_beta_norm_max_menard(eps: float) -> float:
         """Forward to :func:`_calculate_beta_norm_max_menard`."""
         return _calculate_beta_norm_max_menard(eps)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_beta_norm_max_tholerus(
         c_beta: float, pres_plasma_on_axis: float, pres_plasma_vol_avg: float
     ) -> float:
@@ -4917,7 +4874,6 @@ class PlasmaBeta(Model):
         )
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_beta_norm_max_stambaugh(
         f_c_plasma_bootstrap: float, kappa: float, aspect: float
     ) -> float:
@@ -4925,7 +4881,6 @@ class PlasmaBeta(Model):
         return _calculate_beta_norm_max_stambaugh(f_c_plasma_bootstrap, kappa, aspect)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_normalised_beta(
         beta: float, rminor: float, c_plasma: float, b_field: float
     ) -> float:
@@ -4933,7 +4888,6 @@ class PlasmaBeta(Model):
         return _calculate_normalised_beta(beta, rminor, c_plasma, b_field)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_plasma_energy_from_beta(
         beta: float, b_field: float, vol_plasma: float
     ) -> float:
@@ -4941,7 +4895,6 @@ class PlasmaBeta(Model):
         return _calculate_plasma_energy_from_beta(beta, b_field, vol_plasma)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_beta_limit_from_norm(
         b_plasma_toroidal_on_axis: float,
         beta_norm_max: float,
@@ -4954,7 +4907,6 @@ class PlasmaBeta(Model):
         )
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_poloidal_beta(
         b_plasma_total: float, b_plasma_poloidal_average: float, beta: float
     ) -> float:
@@ -4962,7 +4914,6 @@ class PlasmaBeta(Model):
         return _calculate_poloidal_beta(b_plasma_total, b_plasma_poloidal_average, beta)
 
     @staticmethod
-    @nb.njit(cache=True)
     def fast_alpha_beta(
         b_plasma_poloidal_average: float,
         b_plasma_toroidal_on_axis: float,
@@ -5445,7 +5396,6 @@ class PlasmaInductance(Model):
         return model_map[model]
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_volt_second_requirements(
         csawth: float,
         eps: float,
@@ -5475,7 +5425,6 @@ class PlasmaInductance(Model):
         )
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_normalised_internal_inductance_iter_3(
         b_plasma_poloidal_vol_avg: float,
         c_plasma: float,
@@ -5488,13 +5437,11 @@ class PlasmaInductance(Model):
         )
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_internal_inductance_menard(kappa: float) -> float:
         """Forward to :func:`_calculate_internal_inductance_menard`."""
         return _calculate_internal_inductance_menard(kappa)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_internal_inductance_wesson(alphaj: float) -> float:
         """Forward to :func:`_calculate_internal_inductance_wesson`."""
         return _calculate_internal_inductance_wesson(alphaj)
@@ -5644,7 +5591,6 @@ class PlasmaInductance(Model):
         po.oblnkl(self.outfile)
 
 
-@nb.njit(cache=True)
 def _calculate_debye_length(
     temp_plasma_species_kev: float | np.ndarray, nd_plasma_species: float | np.ndarray
 ) -> float | np.ndarray:
@@ -5669,7 +5615,6 @@ def _calculate_debye_length(
     ) ** 0.5
 
 
-@nb.njit(cache=True)
 def _calculate_lorentz_factor(velocity: float | np.ndarray) -> float | np.ndarray:
     """Calculate the Lorentz factor for a given velocity.
 
@@ -5687,7 +5632,6 @@ def _calculate_lorentz_factor(velocity: float | np.ndarray) -> float | np.ndarra
     return 1 / (1 - (velocity / constants.SPEED_LIGHT) ** 2) ** 0.5
 
 
-@nb.njit(cache=True)
 def _calculate_relativistic_particle_speed(
     e_kinetic: float | np.ndarray, mass: float
 ) -> float | np.ndarray:
@@ -5713,7 +5657,6 @@ def _calculate_relativistic_particle_speed(
     )
 
 
-@nb.njit(cache=True)
 def _calculate_coulomb_log_from_impact(
     impact_param_max: float, impact_param_min: float
 ) -> float:
@@ -5735,7 +5678,6 @@ def _calculate_coulomb_log_from_impact(
     return np.log(impact_param_max / impact_param_min)
 
 
-@nb.njit(cache=True)
 def _calculate_classical_distance_of_closest_approach(
     charge1: float, charge2: float, m_reduced: float, vel_relative: float | np.ndarray
 ) -> float | np.ndarray:
@@ -5763,7 +5705,6 @@ def _calculate_classical_distance_of_closest_approach(
     )
 
 
-@nb.njit(cache=True)
 def _calculate_debroglie_wavelength(
     mass: float, velocity: float | np.ndarray
 ) -> float | np.ndarray:
@@ -5791,7 +5732,6 @@ def _calculate_debroglie_wavelength(
     return (constants.PLANCK_CONSTANT / (2 * np.pi)) / (mass * velocity)
 
 
-@nb.njit(cache=True)
 def _calculate_plasma_frequency(
     nd_particle: float | np.ndarray, m_particle: float, z_particle: float
 ) -> float | np.ndarray:
@@ -5818,7 +5758,6 @@ def _calculate_plasma_frequency(
     ) / (2 * np.pi)
 
 
-@nb.njit(cache=True)
 def _calculate_larmor_frequency(
     b_field: float | np.ndarray, m_particle: float, z_particle: float
 ) -> float | np.ndarray:
@@ -5842,7 +5781,6 @@ def _calculate_larmor_frequency(
     return (z_particle * constants.ELECTRON_CHARGE * b_field) / (2 * np.pi * m_particle)
 
 
-@nb.njit(cache=True)
 def _calculate_upper_hybrid_frequency(
     freq_plasma: float | np.ndarray, freq_larmor: float | np.ndarray
 ) -> float | np.ndarray:
@@ -5863,7 +5801,6 @@ def _calculate_upper_hybrid_frequency(
     return np.sqrt(freq_plasma**2 + freq_larmor**2)
 
 
-@nb.njit(cache=True)
 def _calculate_larmor_radius(
     vel_perp: float | np.ndarray, freq_larmor: float
 ) -> float | np.ndarray:
@@ -5884,7 +5821,6 @@ def _calculate_larmor_radius(
     return vel_perp / (freq_larmor)
 
 
-@nb.njit(cache=True)
 def _calculate_reduced_mass(mass1: float, mass2: float) -> float:
     """
     Calculate the reduced mass of two particles.
@@ -5903,7 +5839,6 @@ def _calculate_reduced_mass(mass1: float, mass2: float) -> float:
     return (mass1 * mass2) / (mass1 + mass2)
 
 
-@nb.njit(cache=True)
 def _calculate_average_relative_velocity(
     velocity_1: float | np.ndarray, velocity_2: float | np.ndarray
 ) -> float | np.ndarray:
@@ -5924,7 +5859,6 @@ def _calculate_average_relative_velocity(
     return np.sqrt(velocity_1**2 + velocity_2**2)
 
 
-@nb.njit(cache=True)
 def _calculate_electron_electron_collision_time(
     temp_plasma_electron_kev: float | np.ndarray,
     nd_plasma_electrons: float | np.ndarray,
@@ -5960,7 +5894,6 @@ def _calculate_electron_electron_collision_time(
     )
 
 
-@nb.njit(cache=True)
 def _calculate_electron_ion_collision_time(
     temp_plasma_electron_kev: float | np.ndarray,
     nd_plasma_ions: float | np.ndarray,
@@ -6000,7 +5933,6 @@ def _calculate_electron_ion_collision_time(
     )
 
 
-@nb.njit(cache=True)
 def _calculate_spitzer_ion_slowing_down_time(
     m_ion: float,
     plasma_coulomb_log_electron_ion: float | np.ndarray,
@@ -6042,7 +5974,6 @@ def _calculate_spitzer_ion_slowing_down_time(
     )
 
 
-@nb.njit(cache=True)
 def _calculate_spitzer_resistivity(
     n_charge: int,
     electron_ion_coulomb_log: float | np.ndarray,
@@ -6769,7 +6700,6 @@ class DetailedPhysics(Model):
         )
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_debye_length(
         temp_plasma_species_kev: float | np.ndarray,
         nd_plasma_species: float | np.ndarray,
@@ -6778,13 +6708,11 @@ class DetailedPhysics(Model):
         return _calculate_debye_length(temp_plasma_species_kev, nd_plasma_species)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_lorentz_factor(velocity: float | np.ndarray) -> float | np.ndarray:
         """Forward to :func:`_calculate_lorentz_factor`."""
         return _calculate_lorentz_factor(velocity)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_relativistic_particle_speed(
         e_kinetic: float | np.ndarray, mass: float
     ) -> float | np.ndarray:
@@ -6792,7 +6720,6 @@ class DetailedPhysics(Model):
         return _calculate_relativistic_particle_speed(e_kinetic, mass)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_coulomb_log_from_impact(
         impact_param_max: float, impact_param_min: float
     ) -> float:
@@ -6800,7 +6727,6 @@ class DetailedPhysics(Model):
         return _calculate_coulomb_log_from_impact(impact_param_max, impact_param_min)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_classical_distance_of_closest_approach(
         charge1: float,
         charge2: float,
@@ -6813,7 +6739,6 @@ class DetailedPhysics(Model):
         )
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_debroglie_wavelength(
         mass: float, velocity: float | np.ndarray
     ) -> float | np.ndarray:
@@ -6821,7 +6746,6 @@ class DetailedPhysics(Model):
         return _calculate_debroglie_wavelength(mass, velocity)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_plasma_frequency(
         nd_particle: float | np.ndarray, m_particle: float, z_particle: float
     ) -> float | np.ndarray:
@@ -6829,7 +6753,6 @@ class DetailedPhysics(Model):
         return _calculate_plasma_frequency(nd_particle, m_particle, z_particle)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_larmor_frequency(
         b_field: float | np.ndarray, m_particle: float, z_particle: float
     ) -> float | np.ndarray:
@@ -6837,13 +6760,11 @@ class DetailedPhysics(Model):
         return _calculate_larmor_frequency(b_field, m_particle, z_particle)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_reduced_mass(mass1: float, mass2: float) -> float:
         """Forward to :func:`_calculate_reduced_mass`."""
         return _calculate_reduced_mass(mass1, mass2)
 
     @staticmethod
-    @nb.njit(cache=True)
     def calculate_average_relative_velocity(
         velocity_1: float | np.ndarray, velocity_2: float | np.ndarray
     ) -> float | np.ndarray:

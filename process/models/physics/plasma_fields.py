@@ -1,20 +1,20 @@
 """Module for calculating plasma magnetic fields."""
 
 import logging
-from typing import overload
 
-import numba as nb
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.core import constants
 from process.core import process_output as po
 from process.core.model import Model
 from process.data_structure.physics_variables import PlasmaCurrentModel
-from process.models.physics.plasma_current import PlasmaCurrent
+from process.models.physics import plasma_current
 
 logger = logging.getLogger(__name__)
 
 
+@jax.jit
 def _surface_averaged_poloidal_field_ampere(
     cur_plasma: float, len_plasma_poloidal: float
 ) -> float:
@@ -35,6 +35,7 @@ def _surface_averaged_poloidal_field_ampere(
     return constants.RMU0 * cur_plasma / len_plasma_poloidal
 
 
+@jax.jit
 def _surface_averaged_poloidal_field_peng(
     b_plasma_toroidal_on_axis: float, q95: float, aspect: float, ff1: float, ff2: float
 ) -> float:
@@ -50,9 +51,9 @@ def _surface_averaged_poloidal_field_peng(
     aspect :
         Plasma aspect ratio.
     ff1 :
-        First poloidal field coefficient from PlasmaCurrent.plascar_bpol
+        First poloidal field coefficient from plascar_bpol_coefficients
     ff2 :
-        Second poloidal field coefficient from PlasmaCurrent.plascar_bpol
+        Second poloidal field coefficient from plascar_bpol_coefficients
 
     Returns
     -------
@@ -61,30 +62,22 @@ def _surface_averaged_poloidal_field_peng(
     """
     # Transform q95 to qbar by inverting q95 = 1.3 * qbar * (1 - eps)^0.6
     # (Muldrew et al., Fusion Eng. Des. 154 (2020) 111530, Eq. 19),
-    # consistent with PlasmaCurrent.calculate_plasma_current_peng
+    # consistent with plasma_current_peng
     qbar = q95 / (1.3 * (1.0 - (1 / aspect)) ** 0.6)
 
-    return b_plasma_toroidal_on_axis * (ff1 + ff2) / (2.0 * np.pi * qbar)
+    return b_plasma_toroidal_on_axis * (ff1 + ff2) / (2.0 * jnp.pi * qbar)
 
 
-@overload
-def _toroidal_field_at_radius(r0_b0: float, radius: float) -> float: ...
-
-
-@overload
-def _toroidal_field_at_radius(r0_b0: float, radius: np.ndarray) -> np.ndarray: ...
-
-
-@nb.njit(cache=True, inline="always")
+@jax.jit
 def _toroidal_field_at_radius(
-    r0_b0: float, radius: float | np.ndarray
-) -> float | np.ndarray:
+    r0_b0: float, radius: float | jnp.ndarray
+) -> float | jnp.ndarray:
     """Evaluate the vacuum toroidal field [T] from R₀B₀ [T m] and R [m]."""
     return r0_b0 / radius
 
 
-@nb.njit(cache=True)
-def _plasma_inboard_toroidal_field(
+@jax.jit
+def plasma_inboard_toroidal_field(
     b_plasma_toroidal_on_axis: float, rmajor: float, rminor: float
 ) -> float:
     """Toroidal field at the plasma inboard midplane (Bᴛ(R₀-a)).
@@ -106,8 +99,8 @@ def _plasma_inboard_toroidal_field(
     return _toroidal_field_at_radius(rmajor * b_plasma_toroidal_on_axis, rmajor - rminor)
 
 
-@nb.njit(cache=True)
-def _plasma_outboard_toroidal_field(
+@jax.jit
+def plasma_outboard_toroidal_field(
     b_plasma_toroidal_on_axis: float, rmajor: float, rminor: float
 ) -> float:
     """Toroidal field at the plasma outboard midplane (Bᴛ(R₀+a)).
@@ -129,13 +122,13 @@ def _plasma_outboard_toroidal_field(
     return _toroidal_field_at_radius(rmajor * b_plasma_toroidal_on_axis, rmajor + rminor)
 
 
-@nb.njit(cache=True)
-def _toroidal_field_profile(
+@jax.jit(static_argnames=["n_plasma_profile_elements"])
+def toroidal_field_profile(
     b_plasma_toroidal_on_axis: float,
     rmajor: float,
     rminor: float,
     n_plasma_profile_elements: int,
-) -> np.ndarray:
+) -> jnp.ndarray:
     """Toroidal field profile across the plasma midplane.
 
     Parameters
@@ -157,15 +150,15 @@ def _toroidal_field_profile(
     # Calculate the toroidal field across the plasma
     # Calculate the toroidal field profile across the plasma (1/R dependence)
     # Double element size to include both sides of the plasma
-    rho = np.linspace(rmajor - rminor, rmajor + rminor, 2 * n_plasma_profile_elements)
+    rho = jnp.linspace(rmajor - rminor, rmajor + rminor, 2 * n_plasma_profile_elements)
 
     # Avoid division by zero at the magnetic axis
-    rho = np.where(rho == 0, 1e-10, rho)
+    rho = jnp.where(rho == 0, 1e-10, rho)
     return _toroidal_field_at_radius(rmajor * b_plasma_toroidal_on_axis, rho)
 
 
-@nb.njit(cache=True)
-def _total_magnetic_field(b_plasma_toroidal: float, b_plasma_poloidal: float) -> float:
+@jax.jit
+def total_magnetic_field(b_plasma_toroidal: float, b_plasma_poloidal: float) -> float:
     """Total magnetic field from toroidal and poloidal components.
 
     Parameters
@@ -180,13 +173,15 @@ def _total_magnetic_field(b_plasma_toroidal: float, b_plasma_poloidal: float) ->
     :
         Total magnetic field at the plasma edge [T].
     """
-    return np.sqrt(b_plasma_toroidal**2 + b_plasma_poloidal**2)
+    return jnp.sqrt(b_plasma_toroidal**2 + b_plasma_poloidal**2)
 
 
-def _plasma_magnetic_flux_angle(
+@jax.jit
+def plasma_magnetic_flux_angle(
     b_plasma_toroidal: float, b_plasma_poloidal: float
 ) -> float:
-    """Magnetic flux angle from the midplane.
+    """Calculate the magnetic flux angle from the midplane in the plasma based on
+    the toroidal and poloidal magnetic fields strengths
 
     Parameters
     ----------
@@ -200,7 +195,7 @@ def _plasma_magnetic_flux_angle(
     :
         Magnetic flux angle at the plasma edge [degrees].
     """
-    return np.degrees(np.arctan(b_plasma_poloidal / b_plasma_toroidal))
+    return jnp.degrees(jnp.arctan(b_plasma_poloidal / b_plasma_toroidal))
 
 
 class PlasmaFields(Model):
@@ -209,13 +204,13 @@ class PlasmaFields(Model):
     def __init__(self):
         self.outfile = constants.NOUT
         self.mfile = constants.MFILE
-        self.current = PlasmaCurrent()
+        self.current = plasma_current.PlasmaCurrent()
 
     def run(self):
         """Run the model. This model cannot yet be 'run'."""
 
+    @staticmethod
     def calculate_surface_averaged_poloidal_field(
-        self,
         i_plasma_current: int,
         cur_plasma: float,
         q95: float,
@@ -275,122 +270,13 @@ class PlasmaFields(Model):
                 cur_plasma, len_plasma_poloidal
             )
         # Use the relation from Peng, Galambos and Shipe (1992) [STAR code] otherwise
-        ff1, ff2, _, _ = self.current.plascar_bpol(
+        ff1, ff2, _, _ = plasma_current.plascar_bpol_coefficients(
             aspect=aspect, eps=(1 / aspect), kappa=kappa, triang=triang
         )
 
         return _surface_averaged_poloidal_field_peng(
             b_plasma_toroidal_on_axis, q95, aspect, ff1, ff2
         )
-
-    @staticmethod
-    def calculate_plasma_inboard_toroidal_field(
-        b_plasma_toroidal_on_axis: float, rmajor: float, rminor: float
-    ) -> float:
-        """Calculate the toroidal field at the plasma inboard midplane (Bᴛ(R₀-a))
-
-        Parameters
-        ----------
-        b_plasma_toroidal_on_axis :
-            Toroidal field on axis [T].
-        rmajor :
-            Plasma major radius [m].
-        rminor :
-            Plasma minor radius [m].
-
-        Returns
-        -------
-        :
-            Toroidal field at the plasma inboard midplane [T].
-        """
-        return _plasma_inboard_toroidal_field(b_plasma_toroidal_on_axis, rmajor, rminor)
-
-    @staticmethod
-    def calculate_plasma_outboard_toroidal_field(
-        b_plasma_toroidal_on_axis: float, rmajor: float, rminor: float
-    ) -> float:
-        """Calculate the toroidal field at the plasma outboard midplane (Bᴛ(R₀+a))
-
-        Parameters
-        ----------
-        b_plasma_toroidal_on_axis :
-            Toroidal field on axis [T].
-        rmajor :
-            Plasma major radius [m].
-        rminor :
-            Plasma minor radius [m].
-
-        Returns
-        -------
-        :
-            Toroidal field at the plasma outboard midplane [T].
-        """
-        return _plasma_outboard_toroidal_field(b_plasma_toroidal_on_axis, rmajor, rminor)
-
-    @staticmethod
-    def calculate_toroidal_field_profile(
-        b_plasma_toroidal_on_axis: float,
-        rmajor: float,
-        rminor: float,
-        n_plasma_profile_elements: int,
-    ) -> np.ndarray:
-        """Calculate the toroidal field profile across the plasma midplane
-
-        Parameters
-        ----------
-        b_plasma_toroidal_on_axis :
-            Toroidal field on axis [T].
-        rmajor :
-            Plasma major radius [m].
-        rminor :
-            Plasma minor radius [m].
-        n_plasma_profile_elements :
-            Number of elements to use in the plasma profile calculation.
-        """
-        return _toroidal_field_profile(
-            b_plasma_toroidal_on_axis, rmajor, rminor, n_plasma_profile_elements
-        )
-
-    @staticmethod
-    def calculate_total_magnetic_field(
-        b_plasma_toroidal: float, b_plasma_poloidal: float
-    ) -> float:
-        """Calculate the total magnetic field at the plasma edge
-
-        Parameters
-        ----------
-        b_plasma_toroidal :
-            Toroidal field at point of interest [T].
-        b_plasma_poloidal :
-            Poloidal field at point of interest [T].
-
-        Returns
-        -------
-        :
-            Total magnetic field at the plasma edge [T].
-        """
-        return _total_magnetic_field(b_plasma_toroidal, b_plasma_poloidal)
-
-    @staticmethod
-    def calculate_plasma_magnetic_flux_angle(
-        b_plasma_toroidal: float, b_plasma_poloidal: float
-    ) -> float:
-        """Calculate the magnetic flux angle from the midplane in the plasma based on
-        the toroidal and poloidal magnetic fields strengths
-
-        Parameters
-        ----------
-        b_plasma_toroidal :
-            Toroidal field at point of interest [T].
-        b_plasma_poloidal :
-            Poloidal field at point of interest [T].
-
-        Returns
-        -------
-        :
-            Magnetic flux angle at the plasma edge [degrees].
-        """
-        return _plasma_magnetic_flux_angle(b_plasma_toroidal, b_plasma_poloidal)
 
     def output(self):
         """Output plasma magnetic fields data."""

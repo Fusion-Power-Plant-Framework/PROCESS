@@ -16,6 +16,7 @@ from process.core.exceptions import ProcessValueError
 from process.core.model import Model
 from process.data_structure.physics_variables import PlasmaIgnitionModel
 from process.models.engineering.pumping import CoolantType
+from process.models.physics import exhaust
 from process.models.physics.physics import Physics, rether
 from process.models.physics.physics import (
     _normalized_gyroradius as _stellarator_rho_star,
@@ -2463,11 +2464,7 @@ class Stellarator(Model):
 
         # Calculate fusion power
 
-        self.physics.plasma_reactions.deuterium_branching(
-            self.data.physics.temp_plasma_ion_vol_avg_kev
-        )
-        self.physics.plasma_reactions.calculate_fusion_rates()
-        self.physics.plasma_reactions.set_physics_variables()
+        self.physics.plasma_reactions.run()
 
         # D-T power density is named differently to differentiate it from the beam given
         # component
@@ -2851,11 +2848,9 @@ class Stellarator(Model):
                 p_hcd_injected_total_mw=self.data.current_drive.p_hcd_injected_total_mw,
             )
         )
-        self.data.physics.f_p_plasma_separatrix_rad = (
-            self.physics.exhaust.calculate_radiation_fraction(
-                p_plasma_rad_mw=self.data.physics.p_plasma_rad_mw,
-                p_plasma_heating_mw=self.data.physics.p_plasma_heating_total_mw,
-            )
+        self.data.physics.f_p_plasma_separatrix_rad = exhaust.radiation_fraction(
+            p_plasma_rad_mw=self.data.physics.p_plasma_rad_mw,
+            p_plasma_heating_mw=self.data.physics.p_plasma_heating_total_mw,
         )
 
         # Calculate auxiliary physics related information

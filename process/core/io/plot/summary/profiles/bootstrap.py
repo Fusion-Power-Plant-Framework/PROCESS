@@ -8,7 +8,7 @@ import numpy as np
 
 from process.core.io.plot.summary.plasma.physics import plot_plasma
 from process.core.io.plot.summary.profiles.misc import profiles_with_pedestal
-from process.models.physics.bootstrap_current import SauterBootstrapCurrent
+from process.models.physics.bootstrap_current import bootstrap_fraction_sauter
 
 if TYPE_CHECKING:
     import matplotlib.pyplot as plt
@@ -21,12 +21,11 @@ def plot_sauter_bootstrap_summary(fig: plt.Figure, mfile: MFile, scan: int):
     rho, nd_electron_profile, temp_electron_profile_kev = profiles_with_pedestal(
         mfile=mfile, scan=scan
     )
-    sauter = SauterBootstrapCurrent()
     a_plasma_poloidal = mfile.get("a_plasma_poloidal", scan=scan)
     rminor = mfile.get("rminor", scan=scan)
     rmajor = mfile.get("rmajor", scan=scan)
 
-    sauter_params = sauter.bootstrap_fraction_sauter(
+    sauter_params = bootstrap_fraction_sauter(
         a_plasma_poloidal=a_plasma_poloidal,
         rminor=rminor,
         rmajor=rmajor,
@@ -45,7 +44,6 @@ def plot_sauter_bootstrap_summary(fig: plt.Figure, mfile: MFile, scan: int):
         nd_plasma_electrons_vol_avg=mfile.get("nd_plasma_electrons_vol_avg", scan=scan),
         q0=mfile.get("q0", scan=scan),
         q95=mfile.get("q95", scan=scan),
-        m_ions_total_amu=mfile.get("m_ions_total_amu", scan=scan),
         f_plasma_fuel_helium3=mfile.get("f_plasma_fuel_helium3", scan=scan),
         b_plasma_toroidal_on_axis=mfile.get("b_plasma_toroidal_on_axis", scan=scan),
         plasma_current=mfile.get("plasma_current", scan=scan),
