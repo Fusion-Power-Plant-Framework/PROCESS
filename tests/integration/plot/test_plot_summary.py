@@ -2,7 +2,16 @@
 
 from shutil import copy
 
+import matplotlib.pyplot as plt
+import numpy as np
+import pytest
+from matplotlib.ticker import NullLocator
+
+from process.core.io.mfile import MFile
 from process.core.io.plot.cli import plot_summary_cli
+from process.core.io.plot.summary.magnets.superconductor import (
+    plot_tf_superconductor_state,
+)
 
 
 def test_input_file(temp_data, mfile_name, cli_runner):
@@ -38,3 +47,47 @@ def test_input_file_cwd(temp_data_cwd, mfile_name, cli_runner):
 
     # Assert the pdf has been created, named after the MFILE
     assert (temp_data_cwd / "MFILE.DAT.SUMMARY.pdf").exists()
+
+
+def test_tf_superconductor_margins_and_view(temp_data, mfile_name):
+    mfile = MFile(temp_data / mfile_name)
+    fig = plt.figure()
+    try:
+        plot_tf_superconductor_state(fig, mfile, 1)
+        fig.canvas.draw()
+        for ax, name, unit in (
+            (fig.axes[1], "b_tf_inboard_peak_with_ripple", "T"),
+            (fig.axes[2], "temp_tf_operating", "K"),
+        ):
+            start = mfile.get(name, scan=1)
+            span = ax.patches[0]
+            assert span.get_x() == pytest.approx(start)
+            end = span.get_x() + span.get_width()
+            x, y = ax.lines[0].get_data()
+            j_op = mfile.get("j_tf_superconductor_critical", scan=1) * mfile.get(
+                "f_c_tf_turn_operating_critical", scan=1
+            )
+            assert np.interp(end, x, y) == pytest.approx(j_op / 1e6)
+            assert ax.texts[0].get_position()[0] == pytest.approx((start + end) / 2)
+            assert ax.texts[0].get_text() == f"{end - start:.2f} {unit}"
+
+        for ax in fig.axes[:4]:
+            assert not isinstance(ax.xaxis.get_minor_locator(), NullLocator)
+            assert not isinstance(ax.yaxis.get_minor_locator(), NullLocator)
+        surface = fig.axes[3]
+        assert surface.azim == 125
+        assert not isinstance(surface.zaxis.get_minor_locator(), NullLocator)
+    finally:
+        plt.close(fig)
+
+
+def test_tf_field_margin_absent_outside_plot_range(temp_data, mfile_name):
+    mfile = MFile(temp_data / mfile_name)
+    mfile.data["f_c_tf_turn_operating_critical"].set_scan(1, 0.01)
+    fig = plt.figure()
+    try:
+        plot_tf_superconductor_state(fig, mfile, 1)
+        assert not fig.axes[1].patches
+        assert not fig.axes[1].texts
+    finally:
+        plt.close(fig)

@@ -6,6 +6,7 @@ import logging
 from typing import TYPE_CHECKING
 
 import numpy as np
+from matplotlib.ticker import AutoMinorLocator
 
 from process.models import superconductors
 from process.models.superconductors import SuperconductorModel
@@ -318,6 +319,11 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
         zlabel="$J_c$ [MA/m$^2$]",
         title="3D critical surface",
     )
+    ax_surface.view_init(elev=25, azim=125)
+    ax_surface.grid(False)
+    for ax in (ax_bt, ax_jb, ax_jt, ax_surface):
+        ax.minorticks_on()
+    ax_surface.zaxis.set_minor_locator(AutoMinorLocator())
 
     for ax, x, values, operating, label in (
         (ax_jb, bs, j_vs_b, b_op, "Magnetic field $B$ [T]"),
@@ -335,13 +341,15 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
             crossing = x[i] + (j_op - values[i]) * (x[i + 1] - x[i]) / (
                 values[i + 1] - values[i]
             )
-            ax.axvline(crossing, color="grey", linestyle=":")
-            ax.annotate(
-                f"Margin = {crossing - operating:.2f} {'T' if ax is ax_jb else 'K'}",
-                (crossing, j_op / 1e6),
-                xytext=(0.5, 0.8),
-                textcoords="axes fraction",
-                arrowprops={"arrowstyle": "->"},
+            ax.axvspan(operating, crossing, color="tab:red", alpha=0.15)
+            ax.text(
+                (operating + crossing) / 2,
+                0.5,
+                f"{crossing - operating:.2f} {'T' if ax is ax_jb else 'K'}",
+                transform=ax.get_xaxis_transform(),
+                ha="center",
+                va="center",
+                rotation=90,
             )
         ax.set(xlabel=label, ylabel="$J_c$ [MA/m$^2$]", ylim=(0, 3 * j_op / 1e6))
         ax.grid(alpha=0.3)
