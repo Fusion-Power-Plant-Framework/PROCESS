@@ -1,5 +1,7 @@
 """Module containing Dual Coolant Lead Lithium (DCLL) routines"""
 
+import jax
+
 from process.core import constants
 from process.core import process_output as po
 from process.data_structure.build_variables import InboardBlanketConfiguration
@@ -40,6 +42,7 @@ DCLL_F_VOL_MFBSS_HE = 0.0435
 DCLL_F_VOL_MFBSS_PBLI = 0.4436
 
 
+@jax.jit
 def _coverage_factor(
     n_divertors: int, f_ster_div_single: float, f_a_fw_outboard_hcd: float
 ) -> float:
@@ -62,6 +65,7 @@ def _coverage_factor(
     return 1 - (n_divertors * f_ster_div_single) - f_a_fw_outboard_hcd
 
 
+@jax.jit
 def _nuclear_power(
     p_neutron_total_mw: float,
     pnuc_fw_ratio_dcll: float,
@@ -110,6 +114,7 @@ def _nuclear_power(
     )
 
 
+@jax.jit
 def _dcll_radial_thicknesses(
     r_fci: float,
     blbuith: float,
@@ -126,6 +131,7 @@ def _dcll_radial_thicknesses(
     return bz_r_ib, bz_r_ob, blbmith, blbmoth
 
 
+@jax.jit
 def _dcll_bz_structure_volume(
     vol_blkt: float, bz_r: float, r_f_liq: float, dr_blkt: float
 ) -> float:
@@ -133,6 +139,7 @@ def _dcll_bz_structure_volume(
     return vol_blkt * bz_r * (1 - r_f_liq) / dr_blkt
 
 
+@jax.jit
 def _dcll_bz_structure_volume_both_sides(
     vol_blkt_inboard: float,
     vol_blkt_outboard: float,
@@ -149,11 +156,13 @@ def _dcll_bz_structure_volume_both_sides(
     ) + (vol_blkt_outboard * (bz_r_ob * (1 - r_f_liq_ob)) / dr_blkt_outboard)
 
 
+@jax.jit
 def _dcll_cooling_channel_fraction(vol_bz_struct: float, vol_blkt_total: float) -> float:
     """Return the blanket cooling-channel fraction for the dual coolant model."""
     return (1 - DCLL_F_VOL_STL_BZ_STRUCT) * vol_bz_struct / vol_blkt_total
 
 
+@jax.jit
 def _dcll_bz_liquid_volume(
     vol_blkt: float, bz_r: float, r_f_liq: float, dr_blkt: float
 ) -> float:
@@ -161,6 +170,7 @@ def _dcll_bz_liquid_volume(
     return vol_blkt * bz_r * r_f_liq / dr_blkt
 
 
+@jax.jit
 def _dcll_bz_liquid_volumes_both_sides(
     vol_blkt_inboard: float,
     vol_blkt_outboard: float,
@@ -183,11 +193,13 @@ def _dcll_bz_liquid_volumes_both_sides(
     return vol_bz_liq, vol_bz_liq_ib, vol_bz_liq_ob
 
 
+@jax.jit
 def _dcll_layer_volume(vol_blkt: float, dr_layer: float, dr_blkt: float) -> float:
     """Return a blanket layer volume (m³) from its radial thickness (m)."""
     return vol_blkt * dr_layer / dr_blkt
 
 
+@jax.jit
 def _dcll_layer_volume_both_sides(
     vol_blkt_inboard: float,
     vol_blkt_outboard: float,
@@ -202,6 +214,7 @@ def _dcll_layer_volume_both_sides(
     ) + _dcll_layer_volume(vol_blkt_outboard, dr_layer_outboard, dr_blkt_outboard)
 
 
+@jax.jit
 def _dcll_masses_components(
     *,
     vol_bz_struct: float,
@@ -282,6 +295,7 @@ def _dcll_masses_components(
     )
 
 
+@jax.jit
 def _dcll_masses_totals(masses_components: tuple) -> tuple[float, float]:
     """Return the blanket mass and total armour/first-wall/blanket mass (kg)."""
     (
@@ -321,6 +335,7 @@ def _dcll_masses_totals(masses_components: tuple) -> tuple[float, float]:
     return m_blkt_total, armour_fw_bl_mass
 
 
+@jax.jit
 def _dcll_inboard_segment_mass(
     m_blkt_total: float,
     m_fw_total: float,
@@ -349,6 +364,7 @@ def _dcll_inboard_segment_mass(
     ) / n_blkt_inboard_modules_toroidal
 
 
+@jax.jit
 def _dcll_outboard_segment_mass(
     m_blkt_total: float,
     m_fw_total: float,
@@ -372,6 +388,7 @@ def _dcll_outboard_segment_mass(
     ) / n_blkt_outboard_modules_toroidal
 
 
+@jax.jit
 def _dcll_masses_by_material(masses_components: tuple) -> tuple[float, float, float]:
     """Return the totals for coolant, liquid breeder/coolant and steel (kg)."""
     (
