@@ -2,7 +2,10 @@
 Calculate radial and vertical coordinates for the geometry of the blanket
 """
 
-import numpy as np
+from __future__ import annotations
+
+import jax
+import jax.numpy as jnp
 
 from process.models.geometry.parameterisations import ArbitraryGeometry
 from process.models.geometry.utils import (
@@ -13,6 +16,7 @@ from process.models.geometry.utils import (
 )
 
 
+@jax.jit
 def blanket_geometry_single_null(
     radx_outer: float,
     rminx_outer: float,
@@ -97,6 +101,7 @@ def blanket_geometry_single_null(
     return ArbitraryGeometry(rs=rs, zs=zs)
 
 
+@jax.jit
 def blanket_geometry_lower(
     triang: float,
     dz_blkt_upper: float,
@@ -105,7 +110,7 @@ def blanket_geometry_lower(
     dr_blkt_inboard: float,
     dr_blkt_outboard: float,
     divgap: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Calculates radial and vertical distances for the geometry of section of blanket
     below the midplane
 
@@ -146,6 +151,7 @@ def blanket_geometry_lower(
     )
 
 
+@jax.jit
 def blanket_geometry_double_null(
     cumulative_lower: dict,
     triang: float,

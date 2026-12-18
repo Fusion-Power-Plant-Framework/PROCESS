@@ -3,11 +3,13 @@ Calculate radial and vertical coordinates for the geometry of the pf coils and
 central coil
 """
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.models.geometry.parameterisations import RectangleGeometry
 
 
+@jax.jit
 def _pf_coil_outline(
     r: float, z: float, dr: float, dz: float
 ) -> tuple[list[float], list[float]]:
@@ -33,13 +35,14 @@ def _pf_coil_outline(
         neither sorted nor absolute-valued, so the outline may be
         reversed.
     """
-    r_1 = float(r) - 0.5 * float(dr)
-    z_1 = float(z) - 0.5 * float(dz)
-    z_2 = float(z) + 0.5 * float(dz)
-    r_2 = float(r) + 0.5 * float(dr)
+    r_1 = r - 0.5 * dr
+    z_1 = z - 0.5 * dz
+    z_2 = z + 0.5 * dr
+    r_2 = r + 0.5 * dz
     return [r_1, r_1, r_2, r_2, r_1], [z_1, z_2, z_2, z_1, z_1]
 
 
+@jax.jit
 def _central_coil_geometry(
     dr_cs_bore: float, dr_cs: float, ohdz: float
 ) -> RectangleGeometry:
@@ -65,6 +68,7 @@ def _central_coil_geometry(
     )
 
 
+@jax.jit
 def pfcoil_geometry(
     coils_r: list[float],
     coils_z: list[float],
@@ -73,7 +77,7 @@ def pfcoil_geometry(
     dr_cs_bore: float,
     dr_cs: float,
     ohdz: float,
-) -> tuple[np.ndarray, np.ndarray, RectangleGeometry]:
+) -> tuple[jnp.ndarray, jnp.ndarray, RectangleGeometry]:
     """Calculates radial and vertical distances for the geometry of the pf coils and
     central coil
 

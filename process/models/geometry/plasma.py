@@ -5,7 +5,7 @@ of the plasma
 
 from dataclasses import dataclass
 
-import numpy as np
+import jax.numpy as jnp
 
 from process.data_structure.physics_variables import DivertorNumberModels
 from process.models.physics.plasma_geometry import PlasmaShapeModelType
@@ -15,9 +15,9 @@ from process.models.physics.plasma_geometry import PlasmaShapeModelType
 class PlasmaGeometry:
     """Holds radial and vertical coordinates for the geometry of a plasma"""
 
-    rs: np.ndarray
+    rs: jnp.ndarray
     """radial plasma coordinates"""
-    zs: np.ndarray
+    zs: jnp.ndarray
     """vertical plasma coordinates"""
     kappa: float
     """plasma separatrix elongation"""
@@ -51,14 +51,14 @@ def _double_arc_parameters(
     x2 = (2.0 * rmajor * (triang - 1.0) - rminor * (triang**2 + kappa**2 - 1.0)) / (
         2.0 * (triang - 1.0)
     )
-    r1 = 0.5 * np.sqrt(
+    r1 = 0.5 * jnp.sqrt(
         (rminor**2 * ((triang + 1.0) ** 2 + kappa**2) ** 2) / ((triang + 1.0) ** 2)
     )
-    r2 = 0.5 * np.sqrt(
+    r2 = 0.5 * jnp.sqrt(
         (rminor**2 * ((triang - 1.0) ** 2 + kappa**2) ** 2) / ((triang - 1.0) ** 2)
     )
-    theta1 = np.arcsin((kappa * rminor) / r1)
-    theta2 = np.arcsin((kappa * rminor) / r2)
+    theta1 = jnp.arcsin((kappa * rminor) / r1)
+    theta2 = jnp.arcsin((kappa * rminor) / r2)
     inang = 1.0 / r1
     outang = 1.5 / r2
     return x1, x2, r1, r2, theta1, theta2, inang, outang
@@ -71,7 +71,7 @@ def _double_arc_outline(
     r2: float,
     angs1: tuple[float, float],
     angs2: tuple[float, float],
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Compute the radial and vertical coordinates of the two plasma arcs.
 
     Parameters
@@ -93,19 +93,19 @@ def _double_arc_outline(
         Radial and vertical coordinate arrays of the inner and outer arcs,
         each of shape (500,) and dtype float64 [m].
     """
-    angs1_grid = np.linspace(angs1[0], angs1[1], 500, endpoint=True)
-    angs2_grid = np.linspace(angs2[0], angs2[1], 500, endpoint=True)
+    angs1_grid = jnp.linspace(angs1[0], angs1[1], 500, endpoint=True)
+    angs2_grid = jnp.linspace(angs2[0], angs2[1], 500, endpoint=True)
 
-    xs1 = -(r1 * np.cos(angs1_grid) - x1)
-    ys1 = r1 * np.sin(angs1_grid)
-    xs2 = -(r2 * np.cos(angs2_grid) - x2)
-    ys2 = r2 * np.sin(angs2_grid)
+    xs1 = -(r1 * jnp.cos(angs1_grid) - x1)
+    ys1 = r1 * jnp.sin(angs1_grid)
+    xs2 = -(r2 * jnp.cos(angs2_grid) - x2)
+    ys2 = r2 * jnp.sin(angs2_grid)
     return xs1, ys1, xs2, ys2
 
 
 def _sauter_outline(
     rmajor: float, rminor: float, triang: float, kappa: float, square: float
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Compute the Sauter plasma-shape radial and vertical coordinates.
 
     Parameters
@@ -127,11 +127,11 @@ def _sauter_outline(
         Radial and vertical coordinate arrays of shape (256,) and dtype
         float64 [m].
     """
-    x = np.linspace(-np.pi, np.pi, 256)
+    x = jnp.linspace(-jnp.pi, jnp.pi, 256)
 
     # Sauter
-    rs = rmajor + rminor * np.cos(x + triang * np.sin(x) - square * np.sin(2 * x))
-    zs = kappa * rminor * np.sin(x + square * np.sin(2 * x))
+    rs = rmajor + rminor * jnp.cos(x + triang * jnp.sin(x) - square * jnp.sin(2 * x))
+    zs = kappa * rminor * jnp.sin(x + square * jnp.sin(2 * x))
     return rs, zs
 
 
@@ -183,10 +183,10 @@ def plasma_geometry(
         )
         match DivertorNumberModels(i_single_null):
             case DivertorNumberModels.DOUBLE_NULL:
-                angs1 = (-(inang + theta1) + np.pi, (inang + theta1) + np.pi)
+                angs1 = (-(inang + theta1) + jnp.pi, (inang + theta1) + jnp.pi)
                 angs2 = (-(outang + theta2), (outang + theta2))
             case DivertorNumberModels.SINGLE_NULL:
-                angs1 = (-theta1 + np.pi, (inang + theta1) + np.pi)
+                angs1 = (-theta1 + jnp.pi, (inang + theta1) + jnp.pi)
                 angs2 = (-(outang + theta2), theta2)
 
         xs1, ys1, xs2, ys2 = _double_arc_outline(x1, x2, r1, r2, angs1, angs2)

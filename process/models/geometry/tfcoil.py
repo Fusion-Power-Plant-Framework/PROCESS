@@ -2,10 +2,13 @@
 Calculate radial and vertical coordinates for the geometry of the tf coils
 """
 
+import jax
+
 from process.models.geometry.parameterisations import RectangleGeometry
 from process.models.geometry.utils import ellips_fill_vertices
 
 
+@jax.jit
 def _rect_inboard_leg(
     x5: float, y5: float, y1: float, dr_tf_inboard: float, offset_in: float
 ) -> RectangleGeometry:
@@ -38,6 +41,7 @@ def _rect_inboard_leg(
     )
 
 
+@jax.jit
 def _rect_outboard_leg(
     x4: float,
     y4: float,
@@ -79,6 +83,7 @@ def _rect_outboard_leg(
     )
 
 
+@jax.jit
 def _rect_lower_horizontal_leg(
     x5: float, x4: float, y5: float, dr_tf_inboard: float, offset_in: float
 ) -> RectangleGeometry:
@@ -111,6 +116,7 @@ def _rect_lower_horizontal_leg(
     )
 
 
+@jax.jit
 def _rect_upper_horizontal_leg(
     x1: float, x2: float, y1: float, dr_tf_inboard: float, offset_in: float
 ) -> RectangleGeometry:
@@ -140,6 +146,7 @@ def _rect_upper_horizontal_leg(
     )
 
 
+@jax.jit
 def tfcoil_geometry_rectangular_shape(
     x1: float,
     x2: float,
@@ -198,6 +205,7 @@ def tfcoil_geometry_rectangular_shape(
     ]
 
 
+@jax.jit
 def _d_shape_arc(
     a1: float,
     b1: float,
@@ -230,7 +238,7 @@ def _d_shape_arc(
     Returns
     -------
     :
-        101 (x, y) vertex pairs of np.float64 tuples from
+        101 (x, y) vertex pairs of jnp.float64 tuples from
         ellips_fill_vertices. A zero semi-axis propagates the numpy
         divide-by-zero RuntimeWarning from that helper.
     """
@@ -241,6 +249,7 @@ def _d_shape_arc(
     )
 
 
+@jax.jit
 def _d_shape_vertical_leg(
     x5: float, y5: float, y1: float, dr_tf_inboard: float, offset_in: float
 ) -> RectangleGeometry:
@@ -274,6 +283,7 @@ def _d_shape_vertical_leg(
     )
 
 
+@jax.jit
 def tfcoil_geometry_d_shape(
     x1: float,
     x2: float,

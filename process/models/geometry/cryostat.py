@@ -2,9 +2,12 @@
 Calculate cryostat geometries
 """
 
+import jax
+
 from process.models.geometry.parameterisations import RectangleGeometry
 
 
+@jax.jit
 def cryostat_geometry(
     r_cryostat_inboard: float, dr_cryostat: float, z_cryostat_half_inside: float
 ) -> list[RectangleGeometry]:

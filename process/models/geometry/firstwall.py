@@ -2,7 +2,8 @@
 Calculate radial and vertical coordinates for the geometry of the first wall
 """
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.models.geometry.parameterisations import ArbitraryGeometry
 from process.models.geometry.utils import (
@@ -13,6 +14,7 @@ from process.models.geometry.utils import (
 )
 
 
+@jax.jit
 def _first_wall_upper_surfaces(
     radx_outer: float,
     rminx_outer: float,
@@ -20,7 +22,7 @@ def _first_wall_upper_surfaces(
     rminx_inner: float,
     triang: float,
     dz_fw_upper: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Calculates radial and vertical distances for the geometry of the upper first
     wall outer and inner surfaces
 
@@ -61,11 +63,12 @@ def _first_wall_upper_surfaces(
     return (rs_upper_outboard, zs_upper_outboard, rs_upper_inboard, zs_upper_inboard)
 
 
+@jax.jit
 def _first_wall_single_null(
-    rs_upper_outboard: np.ndarray,
-    zs_upper_outboard: np.ndarray,
-    rs_upper_inboard: np.ndarray,
-    zs_upper_inboard: np.ndarray,
+    rs_upper_outboard: jnp.ndarray,
+    zs_upper_outboard: jnp.ndarray,
+    rs_upper_inboard: jnp.ndarray,
+    zs_upper_inboard: jnp.ndarray,
     triang: float,
     dz_divertor: float,
     dz_blkt_upper: float,
@@ -74,7 +77,7 @@ def _first_wall_single_null(
     dr_fw_inboard: float,
     dr_fw_outboard: float,
     tfwvt: float,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Calculates the closed radial and vertical coordinates of the single null
     first wall geometry
 
@@ -108,8 +111,9 @@ def _first_wall_single_null(
     Returns
     -------
     :
-        (rs, zs): radial and vertical coordinates of the closed single null
-        first wall contour, each a 300-point float64 array [m].
+        radial coordinates of the closed single null first wall contour [m]
+    :
+        vertical coordinates of the closed single null first wall contour [m].
     """
     # Lower first wall
     top_point = dz_divertor + dz_blkt_upper
@@ -131,6 +135,7 @@ def _first_wall_single_null(
     )
 
 
+@jax.jit
 def first_wall_geometry_lower(
     triang: float,
     c_blnkith: float,
@@ -139,7 +144,7 @@ def first_wall_geometry_lower(
     dr_fw_outboard: float,
     tfwvt: float,
     top_point: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Calculates radial and vertical distances for the geometry of section of first wall
     below the midplane
 
@@ -163,10 +168,13 @@ def first_wall_geometry_lower(
     Returns
     -------
     :
-        Tuple containing the R coordinates for the outboard,
-        Z coordinates for the outboard,
-        R coordinates for the inboard,
-        Z coordinates for the inboard of the first wall geometry below the midplane.
+        R coordinates for the outboard
+    :
+        Z coordinates for the outboard
+    :
+        R coordinates for the inboard
+    :
+        Z coordinates for the inboard.
     """
     # Lower first wall
     return gapped_half_sections(
@@ -174,6 +182,7 @@ def first_wall_geometry_lower(
     )
 
 
+@jax.jit
 def _first_wall_double_null(
     dz_divertor: float,
     triang: float,
@@ -183,7 +192,7 @@ def _first_wall_double_null(
     dr_fw_inboard: float,
     dr_fw_outboard: float,
     tfwvt: float,
-) -> tuple[list[np.ndarray], list[np.ndarray]]:
+) -> tuple[list[jnp.ndarray], list[jnp.ndarray]]:
     """Calculates radial and vertical distances for the geometry of first wall in a
     double null configuration
 
@@ -250,6 +259,7 @@ def _first_wall_double_null(
     )
 
 
+@jax.jit
 def first_wall_geometry_single_null(
     radx_outer: float,
     rminx_outer: float,
@@ -330,6 +340,7 @@ def first_wall_geometry_single_null(
     return ArbitraryGeometry(rs=rs, zs=zs)
 
 
+@jax.jit
 def first_wall_geometry_double_null(
     cumulative_lower: dict,
     triang: float,

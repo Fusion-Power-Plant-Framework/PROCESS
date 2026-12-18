@@ -2,7 +2,8 @@
 Calculate radial and vertical coordinates for the geometry of the vacuum vessel
 """
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.models.geometry.parameterisations import ArbitraryGeometry
 from process.models.geometry.utils import (
@@ -12,9 +13,10 @@ from process.models.geometry.utils import (
 )
 
 
+@jax.jit
 def _vv_outboard_geometry(
     radx_outer: float, rminx_outer: float, triang: float, cumulative: float
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Radial and vertical coordinates of an outboard half D-section of the vacuum
     vessel
 
@@ -44,13 +46,14 @@ def _vv_outboard_geometry(
     return dh_vertices(radx_outer, rminx_outer, triang, kapx)
 
 
+@jax.jit
 def _vv_upper_inboard_geometry(
     radx_inner: float,
     rminx_inner: float,
     triang: float,
     cumulative_upper: float,
     upper: float,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Radial and vertical coordinates of the inboard upper half D-section of the
     vacuum vessel
 
@@ -76,17 +79,18 @@ def _vv_upper_inboard_geometry(
         Tuple containing the radial and vertical coordinates (50 points each,
         float64) of the half D-section.
     """
-    kapx = (float(cumulative_upper) - float(upper)) / rminx_inner
+    kapx = (cumulative_upper - upper) / rminx_inner
     return dh_vertices(radx_inner, rminx_inner, triang, kapx)
 
 
+@jax.jit
 def _vv_lower_inboard_geometry(
     radx_inner: float,
     rminx_inner: float,
     triang: float,
     cumulative_lower: float,
     lower: float,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Radial and vertical coordinates of the inboard lower half D-section of the
     vacuum vessel
 
@@ -112,13 +116,14 @@ def _vv_lower_inboard_geometry(
         Tuple containing the radial and vertical coordinates (50 points each,
         float64) of the half D-section.
     """
-    kapx = (float(cumulative_lower) + float(lower)) / rminx_inner
+    kapx = (cumulative_lower + lower) / rminx_inner
     return dh_vertices(radx_inner, rminx_inner, triang, kapx)
 
 
+@jax.jit
 def _vv_single_null_assembly(
-    rs_blocks: tuple[np.ndarray, ...], zs_blocks: tuple[np.ndarray, ...]
-) -> tuple[np.ndarray, np.ndarray]:
+    rs_blocks: tuple[jnp.ndarray, ...], zs_blocks: tuple[jnp.ndarray, ...]
+) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Assemble the single-null vacuum vessel cross-section
 
     Concatenates the four half D-sections (lower inboard, reversed lower outboard,
@@ -143,12 +148,13 @@ def _vv_single_null_assembly(
     return assemble_four_arc_outline(rs_blocks, zs_blocks)
 
 
+@jax.jit
 def _vv_double_null_assembly(
-    rs_lower_outboard: np.ndarray,
-    rs_lower_inboard: np.ndarray,
-    zs_lower_outboard: np.ndarray,
-    zs_lower_inboard: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
+    rs_lower_outboard: jnp.ndarray,
+    rs_lower_inboard: jnp.ndarray,
+    zs_lower_outboard: jnp.ndarray,
+    zs_lower_inboard: jnp.ndarray,
+) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Assemble the double-null vacuum vessel cross-section
 
     In a double null configuration, the geometry of the lower vacuum vessel is
@@ -177,6 +183,7 @@ def _vv_double_null_assembly(
     )
 
 
+@jax.jit
 def vacuum_vessel_geometry_single_null(
     cumulative_upper: dict,
     upper: dict,
@@ -259,6 +266,7 @@ def vacuum_vessel_geometry_single_null(
     return ArbitraryGeometry(rs=rs, zs=zs)
 
 
+@jax.jit
 def vacuum_vessel_geometry_lower(
     cumulative_lower: dict,
     lower: dict,
@@ -267,7 +275,7 @@ def vacuum_vessel_geometry_lower(
     rminx_outer: float,
     radx_inner: float,
     rminx_inner: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Calculates radial and vertical distances for the geometry of section of
     vacuum vessel below the midplane
 
@@ -311,6 +319,7 @@ def vacuum_vessel_geometry_lower(
     return rs_lower_outboard, zs_lower_outboard, rs_lower_inboard, zs_lower_inboard
 
 
+@jax.jit
 def vacuum_vessel_geometry_double_null(
     cumulative_lower: dict,
     lower: dict,
