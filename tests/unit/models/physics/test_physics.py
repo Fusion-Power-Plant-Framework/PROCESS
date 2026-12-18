@@ -12,7 +12,6 @@ from process.data_structure.physics_variables import (
     ConfinementTimeModel,
     PlasmaIgnitionModel,
 )
-from process.models.physics.impurity_radiation import initialise_imprad
 from process.models.physics.physics import (
     DetailedPhysics,
     Physics,
@@ -1856,8 +1855,6 @@ def test_plasma_composition(plasmacompositionparam, monkeypatch, physics):
     :param monkeypatch: pytest fixture used to mock module/class variables
     :type monkeypatch: _pytest.monkeypatch.monkeypatch
     """
-    initialise_imprad(physics.data)
-
     monkeypatch.setattr(
         physics.data.current_drive,
         "f_beam_tritium",

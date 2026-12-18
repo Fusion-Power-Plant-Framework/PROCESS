@@ -1,4 +1,5 @@
 from dataclasses import fields
+from pathlib import Path
 from typing import get_type_hints
 
 import pytest
@@ -20,3 +21,13 @@ def test_arbitrary_assigns_disallowed(data_structure_class):
     """
     with pytest.raises(AttributeError):
         data_structure_class.my_property_that_doesnt_exist = 42
+
+
+def test_init_from_input(input_file):
+    """Check the input file validation and setting of path."""
+    expected = Path(input_file)
+
+    data = DataStructure.from_indat(input_file)
+    # Check path has been set
+    assert data.globals.fileprefix == expected
+    assert data.globals.output_prefix == expected.parent.as_posix()

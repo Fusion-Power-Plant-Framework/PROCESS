@@ -8,11 +8,6 @@ import pytest
 from process.models.physics import impurity_radiation
 
 
-@pytest.fixture(autouse=True)
-def initialise_impurity_radiation(process_models):
-    impurity_radiation.initialise_imprad(process_models.physics.data)
-
-
 class PimpdenParam(NamedTuple):
     imp_element_index: int = 0
     ne: np.array = np.array

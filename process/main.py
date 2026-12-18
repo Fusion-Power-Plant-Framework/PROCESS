@@ -40,6 +40,7 @@ import click
 import process  # noqa: F401
 from process.core import constants
 from process.core.data_structure.base import DataStructure
+from process.core.exceptions import ProcessValueError
 from process.core.io.cli_tools import LazyGroup, help_opt, indat_opt
 from process.core.io.mfile import MFile
 from process.core.io.plot import plot_sankey_plotly, plot_summary
@@ -83,7 +84,6 @@ from process.models.physics.current_drive import (
 from process.models.physics.density_limit import PlasmaDensityLimit
 from process.models.physics.exhaust import PlasmaExhaust
 from process.models.physics.fusion_reactions import BeamReactions, PlasmaReactions
-from process.models.physics.impurity_radiation import initialise_imprad
 from process.models.physics.l_h_transition import PlasmaConfinementTransition
 from process.models.physics.physics import (
     DetailedPhysics,
@@ -311,7 +311,7 @@ class SingleRun:
 
     def __init__(
         self,
-        input_file: Path | str,
+        input_file: Path | str | None = None,
         solver: str = "vmcon",
         *,
         filepath_out: Path | str | None = None,
@@ -326,14 +326,33 @@ class SingleRun:
             input file named <optional_name>IN.DAT
         solver:
             which solver to use, as specified in solver.py
-        """
-        self.input_file = Path(input_file)
-        self.data = data_structure or DataStructure()
 
-        self.update_obsolete = update_obsolete
+        Raises
+        ------
+        ProcessValueError
+            Neither inputfile nor data structure provided
+        """
         logging_model_handler.clear_logs()
-        self.set_filenames(filepath_out)
-        self.initialise()
+
+        if data_structure is None:
+            if input_file is None:
+                raise ProcessValueError(
+                    "No input file or data structure object provided"
+                )
+
+            output_prefix = self.set_filenames(filepath_out or Path(input_file))
+            self.data = DataStructure.from_indat(
+                Path(input_file), output_prefix, update_obsolete
+            )
+        else:
+            self.data = data_structure
+            self.set_filenames(self.data.globals.fileprefix)
+
+        self.set_output()
+        self.set_mfile()
+        setup_loggers(
+            Path(self.output_path.as_posix().replace("OUT.DAT", "process.log"))
+        )
         self.models = Models(self.data)
         self.solver = solver
 
@@ -347,56 +366,20 @@ class SingleRun:
         self.finish()
         self.append_input()
 
-    def set_filenames(self, filepath_out):
+    def set_filenames(self, filepath_out: Path | str) -> str:
         """Validate the input filename and create other filenames from it."""
-        filepath = Path(filepath_out or self.input_file)
+        filepath = Path(filepath_out)
+        self.filename_prefix = (
+            filepath.name.replace("IN.DAT", "").replace("MFILE.DAT", "")
+        ).strip()
         if filepath.is_file() or filepath.name.endswith(("MFILE.DAT", "IN.DAT")):
             filepath = filepath.parent
         self.filepath = filepath
-        self.filename_prefix = (
-            Path(filepath_out or self.input_file)
-            .name.replace("IN.DAT", "")
-            .replace("MFILE.DAT", "")
-        ).strip()
-        self.set_input()
-        self.data.globals.output_prefix = (
+        return (
             f"{Path(self.filepath).as_posix().strip()}/"
             if not self.filename_prefix
             else Path(self.filepath, self.filename_prefix).as_posix().strip()
         )
-        self.set_output()
-        self.set_mfile()
-
-    def set_input(self):
-        """Validate and set the input file path.
-
-        Raises
-        ------
-        ValueError
-            If input filename doesn't end in 'IN.DAT'
-        FileNotFoundError
-            If input file not found
-        """
-        # Check input file ends in "IN.DAT", then save prefix
-        # (the part before the IN.DAT)
-        if not self.input_file.name.endswith("IN.DAT"):
-            raise ValueError("Input filename must end in IN.DAT.")
-
-        # Check input file exists (path specified as CLI argument)
-        input_path = Path(self.input_file)
-        if input_path.exists():
-            self.input_path = input_path
-            # Set input as Path object
-        else:
-            print("-- Info -- run `process --help` for usage")
-            raise FileNotFoundError(
-                "Input file not found on this path. There is no input file named",
-                self.input_file,
-                "in the analysis folder",
-            )
-
-        # Set the input file in the Fortran
-        self.data.globals.fileprefix = self.input_path.resolve()
 
     def set_output(self):
         """Set the output file name.
@@ -408,22 +391,6 @@ class SingleRun:
     def set_mfile(self):
         """Set the mfile filename."""
         self.mfile_path = Path(self.data.globals.output_prefix + "MFILE.DAT")
-
-    def initialise(self):
-        """Run the init module to call all initialisation routines."""
-        setup_loggers(
-            Path(self.output_path.as_posix().replace("OUT.DAT", "process.log"))
-        )
-
-        initialise_imprad(self.data)
-        # Reads in input file
-        self.data.init_process(self.update_obsolete)
-
-        # Order optimisation parameters (arbitrary order in input file)
-        # Ensures consistency and makes output comparisons more straightforward
-        n = int(self.data.numerics.n_iteration_variables)
-        # [:n] as array always at max size: contains 0s
-        self.data.numerics.ixc[:n].sort()
 
     def run_scan(self):
         """Create scan object if required.

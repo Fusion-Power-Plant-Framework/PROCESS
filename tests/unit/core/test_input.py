@@ -16,11 +16,6 @@ def turn_off_check_process(monkeypatch):
     monkeypatch.setattr(check_input, "check_process", lambda *_: None)
 
 
-@pytest.fixture
-def data_structure_obj():
-    return DataStructure()
-
-
 def _create_input_file(directory, content: str):
     file_location = directory / "IN.DAT"
     Path(file_location).write_text(content)
@@ -66,120 +61,102 @@ def _create_input_file(directory, content: str):
     ]
     + [("0.546816593988753", 0.546816593988753)],
 )
-def test_parse_real(epsvmc, expected, tmp_path, data_structure_obj):
+def test_parse_real(epsvmc, expected, tmp_path):
     """Tests the parsing of real numbers into PROCESS.
 
     Program to get the expected value for 0.008 provided at https://github.com/ukaea/PROCESS/pull/3067
     """
-    data_structure_obj.globals.fileprefix = _create_input_file(
-        tmp_path, f"epsvmc = {epsvmc}"
-    )
-    data_structure_obj.init_process(update_obsolete=False)
+    input_file = _create_input_file(tmp_path, f"epsvmc = {epsvmc}")
+    ds = DataStructure.from_indat(input_file)
 
-    assert data_structure_obj.numerics.epsvmc == expected
+    assert ds.numerics.epsvmc == expected
 
 
 @pytest.mark.parametrize(
     "value", [0.546816593988753, 0.13134204235647895, 0.75, 0.7, 0.3, 0.1293140904093427]
 )
-def test_exact_parsing(value, tmp_path, data_structure_obj):
+def test_exact_parsing(value, tmp_path):
     """Tests the parsing of real numbers into PROCESS.
 
     These tests failed using the old input parser and serve to show that
     the Python parser generally produces more accurate floats and accumulates
     less error.
     """
-    data_structure_obj.globals.fileprefix = _create_input_file(
-        tmp_path, f"epsvmc = {value}"
-    )
-    data_structure_obj.init_process(update_obsolete=False)
+    input_file = _create_input_file(tmp_path, f"epsvmc = {value}")
+    ds = DataStructure.from_indat(input_file)
 
-    assert data_structure_obj.numerics.epsvmc == value
+    assert ds.numerics.epsvmc == value
 
 
-def test_parse_input(tmp_path, data_structure_obj):
-    data_structure_obj.globals.fileprefix = _create_input_file(
+def test_parse_input(tmp_path):
+    input_file = _create_input_file(
         tmp_path,
         (
             "runtitle = my run title\ni_process_run_mode = -2\nepsvmc = 0.6\nboundl(1) "
             "= 0.5"
         ),
     )
-    data_structure_obj.init_process(update_obsolete=False)
+    ds = DataStructure.from_indat(input_file)
 
-    assert data_structure_obj.globals.runtitle == "my run title"
-    assert data_structure_obj.numerics.i_process_run_mode == PROCESSRunMode.EVALUATION
-    assert pytest.approx(data_structure_obj.numerics.epsvmc) == 0.6
-    assert pytest.approx(data_structure_obj.numerics.boundl[0]) == 0.5
+    assert ds.globals.runtitle == "my run title"
+    assert ds.numerics.i_process_run_mode == PROCESSRunMode.EVALUATION
+    assert pytest.approx(ds.numerics.epsvmc) == 0.6
+    assert pytest.approx(ds.numerics.boundl[0]) == 0.5
 
 
-def test_input_choices(tmp_path, data_structure_obj):
-    data_structure_obj.globals.fileprefix = _create_input_file(
-        tmp_path, ("i_process_run_mode = -1")
-    )
+def test_input_choices(tmp_path):
+    input_file = _create_input_file(tmp_path, ("i_process_run_mode = -1"))
 
     with pytest.raises(ProcessValidationError, match="i_process_run_mode"):
-        data_structure_obj.init_process(update_obsolete=False)
+        DataStructure.from_indat(input_file)
 
 
 @pytest.mark.parametrize(
     ("input_file_value"), [(-0.01,), (1.1,)], ids=("violate lower", "violate upper")
 )
-def test_input_range(tmp_path, input_file_value, data_structure_obj):
-    data_structure_obj.globals.fileprefix = _create_input_file(
-        tmp_path, (f"epsvmc = {input_file_value}")
-    )
+def test_input_range(tmp_path, input_file_value):
+    input_file = _create_input_file(tmp_path, (f"epsvmc = {input_file_value}"))
 
     # check that the test data doesn't change
     assert process_input.INPUT_VARIABLES["epsvmc"].range == (0.0, 1.0)
 
     with pytest.raises(ProcessValidationError, match="epsvmc"):
-        data_structure_obj.init_process(update_obsolete=False)
+        DataStructure.from_indat(input_file)
 
 
-def test_input_array_when_not(tmp_path, data_structure_obj):
-    data_structure_obj.globals.fileprefix = _create_input_file(
-        tmp_path, ("epsvmc(1) = 0.5")
-    )
+def test_input_array_when_not(tmp_path):
+    input_file = _create_input_file(tmp_path, ("epsvmc(1) = 0.5"))
 
     with pytest.raises(ProcessValidationError, match="epsvmc"):
-        data_structure_obj.init_process(update_obsolete=False)
+        DataStructure.from_indat(input_file)
 
 
-def test_input_not_array_when_is(tmp_path, data_structure_obj):
-    data_structure_obj.globals.fileprefix = _create_input_file(
-        tmp_path, ("boundl = 0.5")
-    )
+def test_input_not_array_when_is(tmp_path):
+    input_file = _create_input_file(tmp_path, ("boundl = 0.5"))
 
     with pytest.raises(ProcessValidationError, match="boundl"):
-        data_structure_obj.init_process(update_obsolete=False)
+        DataStructure.from_indat(input_file)
 
 
-def test_input_float_when_int(tmp_path, data_structure_obj):
-    data_structure_obj.globals.fileprefix = _create_input_file(
-        tmp_path, ("i_process_run_mode = 0.5")
-    )
+def test_input_float_when_int(tmp_path):
+    input_file = _create_input_file(tmp_path, ("i_process_run_mode = 0.5"))
 
     with pytest.raises(ProcessValidationError, match="i_process_run_mode"):
-        data_structure_obj.init_process(update_obsolete=False)
+        DataStructure.from_indat(input_file)
 
 
-def test_input_array(tmp_path, data_structure_obj):
-    data_structure_obj.globals.fileprefix = _create_input_file(
+def test_input_array(tmp_path):
+    input_file = _create_input_file(
         tmp_path, ("f_nd_impurity_electrons = 0.1, 0.2, 1.0, 0.0, 1.0e2")
     )
 
-    data_structure_obj.init_process(update_obsolete=False)
+    ds = DataStructure.from_indat(input_file)
     np.testing.assert_array_equal(
-        data_structure_obj.impurity_radiation.f_nd_impurity_electrons[:6],
-        [0.1, 0.2, 1.0, 0.0, 1.0e2, 0],
+        ds.impurity_radiation.f_nd_impurity_electrons[:6], [0.1, 0.2, 1.0, 0.0, 1.0e2, 0]
     )
 
 
-def test_input_on_new_data_structure(tmp_path, data_structure_obj):
-    data_structure_obj.globals.fileprefix = _create_input_file(
-        tmp_path, ("windspeed = 1.22")
-    )
-
-    data_structure_obj.init_process(update_obsolete=False)
-    assert data_structure_obj.water_use.windspeed == pytest.approx(1.22)
+def test_input_on_new_data_structure(tmp_path):
+    input_file = _create_input_file(tmp_path, ("windspeed = 1.22"))
+    ds = DataStructure.from_indat(input_file)
+    assert ds.water_use.windspeed == pytest.approx(1.22)
