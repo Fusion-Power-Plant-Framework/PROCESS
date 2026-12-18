@@ -1,8 +1,10 @@
 """Module containing functions common to multiple in vessel components"""
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 
+@jax.jit
 def calculate_pipe_bend_radius(i_ps: int, radius_fw_channel: float, b_bz_liq: float):
     """Set the pipe bend radius based on the coolant type.
 
@@ -24,6 +26,7 @@ def calculate_pipe_bend_radius(i_ps: int, radius_fw_channel: float, b_bz_liq: fl
     return radius_pipe_90_deg_bend, radius_pipe_180_deg_bend
 
 
+@jax.jit
 def hcd_radiation_power_mw(p_plasma_rad_mw: float, f_a_fw_outboard_hcd: float) -> float:
     """Return plasma radiation incident on HCD and diagnostics [MW].
 
@@ -32,6 +35,7 @@ def hcd_radiation_power_mw(p_plasma_rad_mw: float, f_a_fw_outboard_hcd: float) -
     return p_plasma_rad_mw * f_a_fw_outboard_hcd
 
 
+@jax.jit
 def first_wall_radiation_power_mw(
     p_plasma_rad_mw: float, p_div_rad_total_mw: float, p_fw_hcd_rad_total_mw: float
 ) -> float:
@@ -39,6 +43,7 @@ def first_wall_radiation_power_mw(
     return p_plasma_rad_mw - p_div_rad_total_mw - p_fw_hcd_rad_total_mw
 
 
+@jax.jit
 def first_wall_surface_loads_mw(
     p_fw_rad_total_mw: float,
     a_fw_outboard: float,
@@ -61,6 +66,7 @@ def first_wall_surface_loads_mw(
     return psurffwo, psurffwi
 
 
+@jax.jit
 def pumping_powers_as_fractions(
     f_p_fw_coolant_pump_total_heat: float,
     f_p_blkt_coolant_pump_total_heat: float,
@@ -133,6 +139,7 @@ def pumping_powers_as_fractions(
     )
 
 
+@jax.jit
 def _outboard_semi_ellipse_area(r_centre: float, a: float, b: float) -> float:
     """Return the model's outboard toroidal surface area estimate [m²].
 
@@ -140,9 +147,10 @@ def _outboard_semi_ellipse_area(r_centre: float, a: float, b: float) -> float:
     are the radial and vertical semi-axes, respectively, all in metres.
     """
     elong = b / a
-    return 2.0 * np.pi * elong * (np.pi * r_centre * a + 2.0 * a * a)
+    return 2.0 * jnp.pi * elong * (jnp.pi * r_centre * a + 2.0 * a * a)
 
 
+@jax.jit
 def _outboard_semi_ellipse_volume(r_centre: float, a: float, b: float) -> float:
     """Return the enclosed volume of revolution of an outboard semi-ellipse [m³].
 
@@ -150,9 +158,10 @@ def _outboard_semi_ellipse_volume(r_centre: float, a: float, b: float) -> float:
     are the radial and vertical semi-axes, respectively, all in metres.
     """
     elong = b / a
-    return 2.0 * np.pi * elong * (0.5 * np.pi * r_centre * a**2 + (2.0 / 3.0) * a**3)
+    return 2.0 * jnp.pi * elong * (0.5 * jnp.pi * r_centre * a**2 + (2.0 / 3.0) * a**3)
 
 
+@jax.jit
 def eshellarea(
     rshell: float, rmini: float, rmino: float, zminor: float
 ) -> tuple[float, float, float]:
@@ -180,7 +189,7 @@ def eshellarea(
     """
     # Inboard section
     elong = zminor / rmini
-    ain = 2.0 * np.pi * elong * (np.pi * rshell * rmini - 2.0 * rmini * rmini)
+    ain = 2.0 * jnp.pi * elong * (jnp.pi * rshell * rmini - 2.0 * rmini * rmini)
 
     # Outboard section
     aout = _outboard_semi_ellipse_area(rshell, rmino, zminor)
@@ -188,6 +197,7 @@ def eshellarea(
     return ain, aout, ain + aout
 
 
+@jax.jit
 def dshellarea(
     rmajor: float, rminor: float, zminor: float
 ) -> tuple[float, float, float]:
@@ -216,7 +226,7 @@ def dshellarea(
         - atot: Total surface area of shell [m²]
     """
     # Area of inboard cylindrical shell
-    ain = 4.0 * zminor * np.pi * rmajor
+    ain = 4.0 * zminor * jnp.pi * rmajor
 
     # Area of elliptical outboard section
     aout = _outboard_semi_ellipse_area(rmajor, rminor, zminor)
@@ -224,6 +234,7 @@ def dshellarea(
     return ain, aout, ain + aout
 
 
+@jax.jit
 def eshellvol(rshell, rmini, rmino, zminor, drin, drout, dz):
     """Routine to calculate the inboard, outboard and total volumes
     of a toroidal shell comprising two elliptical sections
@@ -268,14 +279,14 @@ def eshellvol(rshell, rmini, rmino, zminor, drin, drout, dz):
     a = rmini
     b = zminor
     elong = b / a
-    v1 = 2.0 * np.pi * elong * (0.5 * np.pi * rshell * a**2 - (2.0 / 3.0) * a**3)
+    v1 = 2.0 * jnp.pi * elong * (0.5 * jnp.pi * rshell * a**2 - (2.0 / 3.0) * a**3)
 
     # Volume enclosed by inner (lower R) surface of elliptical section
     # and the vertical straight line joining its ends
     a = rmini + drin
     b = zminor + dz
     elong = b / a
-    v2 = 2.0 * np.pi * elong * (0.5 * np.pi * rshell * a**2 - (2.0 / 3.0) * a**3)
+    v2 = 2.0 * jnp.pi * elong * (0.5 * jnp.pi * rshell * a**2 - (2.0 / 3.0) * a**3)
 
     # Volume of inboard section of shell
     vin = v2 - v1
@@ -288,6 +299,7 @@ def eshellvol(rshell, rmini, rmino, zminor, drin, drout, dz):
     return vin, vout, vin + vout
 
 
+@jax.jit
 def dshellvol(rmajor, rminor, zminor, drin, drout, dz):
     """Routine to calculate the inboard, outboard and total volumes
     of a D-shaped toroidal shell
@@ -326,7 +338,7 @@ def dshellvol(rmajor, rminor, zminor, drin, drout, dz):
 
     """
     # Volume of inboard cylindrical shell
-    vin = 2.0 * (zminor + dz) * np.pi * (rmajor**2 - (rmajor - drin) ** 2)
+    vin = 2.0 * (zminor + dz) * jnp.pi * (rmajor**2 - (rmajor - drin) ** 2)
 
     # Subtract the volume enclosed by the inner outboard surface from the outer.
     v1 = _outboard_semi_ellipse_volume(rmajor, rminor, zminor)
