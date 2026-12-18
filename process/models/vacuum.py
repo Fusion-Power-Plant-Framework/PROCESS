@@ -174,14 +174,15 @@ def _duct_lengths(thshldo: float, thtf: float) -> tuple[float, float, float, flo
     return l1, l2, l3, l1 + l2 + l3
 
 
+@jax.jit(static_argnames="previous_species")
 def _next_duct_candidate(
     previous_species: int,
     nduct: int,
     pumpn: float,
     cmax: float,
-    s: list[float],
-    sp: list[float],
-    xmult: list[float],
+    s: jnp.ndarray,
+    sp: jnp.ndarray,
+    xmult: jnp.ndarray,
 ) -> tuple[int, float, float] | None:
     """Find the next gas species that needs a duct solve.
 
@@ -193,23 +194,28 @@ def _next_duct_candidate(
         _INITIAL_GOVERNING_SPECIES if previous_species == -1 else previous_species
     )
     xmult_max = xmult[governing_species]
-    for i in range(previous_species + 1, 4):
-        sp_i = sp[i]
-        xmult_i = xmult[i]
-        available_speed = nduct / (1.0 / sp_i / pumpn + 1.0 / cmax * xmult_i / xmult_max)
-        s_i = s[i]
-        if available_speed > s_i:
-            continue
+    max_ind = 4
+    p = previous_species + 1
+    available_speed = nduct / (
+        1.0 / sp[p:max_ind] / pumpn + 1.0 / cmax * xmult[p:max_ind] / xmult_max
+    )
+    ind = jax.jit(jnp.nonzero, static_argnames="size")(
+        available_speed > s[p:max_ind], size=max_ind - p, fill_value=max_ind
+    )
+    i = jnp.min(ind)
+    if i == max_ind:
+        return None
+    s_i = s[i]
+    sp_i = sp[i]
+    ccc = 2.0 * s_i / nduct
+    pumpn1 = 1.0 / (sp_i * (nduct / s_i - 1.0 / ccc))
+    pumpn2 = 1.01 * s_i / (sp_i * nduct)
+    next_pumpn = jnp.maximum(pumpn, pumpn1, pumpn2)
+    conductance = 1.0 / (nduct / s_i - 1.0 / (sp_i * next_pumpn))
+    return i, next_pumpn, conductance
 
-        ccc = 2.0 * s_i / nduct
-        pumpn1 = 1.0 / (sp_i * (nduct / s_i - 1.0 / ccc))
-        pumpn2 = 1.01 * s_i / (sp_i * nduct)
-        next_pumpn = max(pumpn, pumpn1, pumpn2)
-        conductance = 1.0 / (nduct / s_i - 1.0 / (sp_i * next_pumpn))
-        return i, next_pumpn, conductance
-    return None
 
-
+@jax.jit
 def _pump_count_with_regeneration(
     pump_count: float, regeneration_multiplier: float = 2.0
 ) -> float:
