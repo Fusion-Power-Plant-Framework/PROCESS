@@ -2,7 +2,8 @@
 
 import logging
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.core import constants, process_output
 from process.core import process_output as po
@@ -17,11 +18,13 @@ logger = logging.getLogger(__name__)
 _INITIAL_GOVERNING_SPECIES = 1
 
 
+@jax.jit
 def _steady_pump_count(fuelling, pump_throughput):
     """Calculate the steady-state pump count."""
     return fuelling / pump_throughput
 
 
+@jax.jit
 def _simple_pump_speed(
     pump_speed, port_fraction, impedance_fraction, plasma_area, n_tf_coils
 ):
@@ -29,6 +32,7 @@ def _simple_pump_speed(
     return pump_speed * port_fraction * impedance_fraction * plasma_area / n_tf_coils
 
 
+@jax.jit
 def _pumpdown_count(
     plasma_area, outgasfactor, base_pressure, dwell, outgasindex, pumpspeed
 ):
@@ -38,11 +42,13 @@ def _pumpdown_count(
     return pumpdownspeed / pumpspeed
 
 
+@jax.jit
 def _overall_pump_count(steady, pumpdown):
     """Select the larger numerical pump count."""
-    return max(steady, pumpdown)
+    return jnp.maximum(steady, pumpdown)
 
 
+@jax.jit
 def vacuum_simple(
     fuelling,
     pump_throughput,
@@ -68,49 +74,57 @@ def vacuum_simple(
     return n_iter_vacuum_pumps, npumpdown, npump
 
 
+@jax.jit
 def _fuel_gas_load(fuelling, fuel_mass, atomic_mass):
     """Calculate the total fuel gas load (kg/s)."""
     return 2.0 * fuelling * fuel_mass * atomic_mass
 
 
+@jax.jit
 def _radius_inside_layer(outer_radius: float, radial_thickness: float) -> float:
     """Subtract a layer or gap from an outer radius (m)."""
     return outer_radius - radial_thickness
 
 
+@jax.jit
 def _dwell_pumping_speed(volume, tpump, pend, pstart):
     """Calculate the pump-down speed between burns (m³/s)."""
-    return volume / tpump * np.log(pend / pstart)
+    return volume / tpump * jnp.log(pend / pstart)
 
 
+@jax.jit
 def _dwell_with_precharge(dwell: float, precharge: float) -> float:
     """Calculate the combined dwell and coil-precharge time (s)."""
     return dwell + precharge
 
 
+@jax.jit
 def _duct_area_check(
     ntf: int, r0: float, aw: float, ritf: float, thcsh: float, aperture_area: float
 ) -> tuple[bool, float]:
     """Check inter-coil area and calculate its equivalent diameter (m)."""
-    theta = np.pi / ntf
-    a1max = (r0 + aw - ritf - thcsh / np.tan(theta)) ** 2 * np.tan(theta)
-    d1max = np.sqrt(4.0 * a1max / np.pi)
+    theta = jnp.pi / ntf
+    a1max = (r0 + aw - ritf - thcsh / jnp.tan(theta)) ** 2 * jnp.tan(theta)
+    d1max = jnp.sqrt(4.0 * a1max / jnp.pi)
     return aperture_area < a1max, d1max
 
 
+@jax.jit
 def _newton_relative_change(diameter, next_diameter):
     """Calculate the relative Newton diameter change."""
     return abs((diameter - next_diameter) / diameter)
 
 
+@jax.jit
 def _newton_converged(relative_change: float) -> bool:
     """Check whether the Newton diameter change is within tolerance."""
     return relative_change <= 0.01
 
 
+@jax.jit
 def _pump_preparation(
     pfusmw: float,
-    n_tf_coils: float,
+    n_tf_coils: int,
     gasld: float,
     qtorus: float,
     thshldi: float,
@@ -118,13 +132,13 @@ def _pump_preparation(
 ) -> tuple[float, int, float, float, int]:
     """Calculate fusion power (W), TF count, D-T feed, coil shielding and ducts."""
     pfus = pfusmw * 1.0e6
-    ntf = int(n_tf_coils)
     frate = gasld + qtorus * 6.64e-27
     thcsh = thshldi / 3.0
-    nduct = ntf * ndiv
-    return pfus, ntf, frate, thcsh, nduct
+    nduct = n_tf_coils * ndiv
+    return pfus, n_tf_coils, frate, thcsh, nduct
 
 
+@jax.jit
 def _base_pumping_load(plasma_sarea, aw, dsol, outgrat_fw, base_pressure):
     """Calculate outgassing and the required base-pressure pumping speed."""
     area = plasma_sarea * (aw + dsol) / aw
@@ -132,6 +146,7 @@ def _base_pumping_load(plasma_sarea, aw, dsol, outgrat_fw, base_pressure):
     return ogas, ogas / base_pressure
 
 
+@jax.jit
 def _burn_pumping_load(nplasma, k, temperature, plasma_vol, aw, dsol):
     """Calculate end and start pressures and chamber volume."""
     pend = 0.5 * nplasma * k * temperature
@@ -140,6 +155,7 @@ def _burn_pumping_load(nplasma, k, temperature, plasma_vol, aw, dsol):
     return pend, pstart, volume
 
 
+@jax.jit
 def _fuel_pumping_loads(pfus, frate, pressure):
     """Calculate the helium fraction and steady-state pumping speeds."""
     source = pfus * 1.47e-09
@@ -149,6 +165,7 @@ def _fuel_pumping_loads(pfus, frate, pressure):
     return fhe, helium_speed, fuel_speed
 
 
+@jax.jit
 def _duct_lengths(thshldo: float, thtf: float) -> tuple[float, float, float, float]:
     """Calculate the passage, duct sections and total duct length (m)."""
     l1 = thshldo + thtf  # Length of passage from divertor to ducts (m)
@@ -197,19 +214,22 @@ def _pump_count_with_regeneration(
     pump_count: float, regeneration_multiplier: float = 2.0
 ) -> float:
     """Calculate the installed count including pumps reserved for regeneration."""
-    return np.floor(pump_count * regeneration_multiplier + 0.5).astype(int)
+    return jnp.floor(pump_count * regeneration_multiplier + 0.5).astype(int)
 
 
+@jax.jit
 def _reduced_duct_conductance(conductance: float) -> float:
     """Reduce duct conductance for the next area-limit retry."""
     return conductance * 0.9
 
 
+@jax.jit
 def _duct_conductance_too_low(conductance: float, required_speed: float) -> bool:
     """Check whether conductance has reached the retry floor."""
     return conductance <= (1.1 * required_speed)
 
 
+@jax.jit
 def _provided_pumping_speeds(ceff1, xmult_max, xmult, sp, pumpn):
     """Calculate the four net pumping speeds provided (m³/s)."""
     return [
@@ -217,11 +237,12 @@ def _provided_pumping_speeds(ceff1, xmult_max, xmult, sp, pumpn):
     ]
 
 
+@jax.jit
 def _installed_duct_performance(
     pumpn: float,
     nduct: int,
-    d: np.ndarray,
-    ceff: np.ndarray,
+    d: jnp.ndarray,
+    ceff: jnp.ndarray,
     imax: int,
     xmult: list[float],
     sp: list[float],
@@ -234,28 +255,33 @@ def _installed_duct_performance(
     return total_pumpn, dout, snet
 
 
+@jax.jit
 def _duct_costing(l1, ltot, diameter, thdsh, densh, fsolid):
     """Calculate duct length equivalent and shielding mass."""
     dlscalc = l1 * diameter**1.4 + (ltot - l1) * (diameter * 1.2) ** 1.4
-    arsh = 0.25 * np.pi * ((diameter * 1.2 + thdsh) ** 2 - (diameter * 1.2) ** 2)
+    arsh = 0.25 * jnp.pi * ((diameter * 1.2 + thdsh) ** 2 - (diameter * 1.2) ** 2)
     return dlscalc, arsh * (ltot - l1) * densh * fsolid
 
 
+@jax.jit
 def _vv_volume(coverage, volume):
     """Apply the vessel coverage fraction to the total volume (m³)."""
     return coverage * volume
 
 
+@jax.jit
 def _vv_mass(volume, density):
     """Calculate the vacuum vessel mass (kg)."""
     return volume * density
 
 
+@jax.jit
 def _vessel_bottom(z_tf_inside_half, dz_shld_vv_gap, dz_vv_lower):
     """Calculate the vessel internal lower half-height (m)."""
     return z_tf_inside_half - dz_shld_vv_gap - dz_vv_lower
 
 
+@jax.jit
 def _vessel_asymmetric_top(
     dz_blkt_upper: float,
     dz_shld_upper: float,
@@ -275,6 +301,7 @@ def _vessel_asymmetric_top(
     return z_top + dz_blkt_upper + dz_shld_upper
 
 
+@jax.jit
 def _dshaped_vessel_volumes(
     r_shld_inboard_inner,
     r_shld_outboard_outer,
@@ -297,6 +324,7 @@ def _dshaped_vessel_volumes(
     )
 
 
+@jax.jit
 def _elliptical_vessel_volumes(
     rmajor,
     rminor,
@@ -324,9 +352,10 @@ def _elliptical_vessel_volumes(
     )
 
 
+@jax.jit
 def _newton_duct_step(d_i, l1, l2, l3, xmult_i, ceff_i) -> tuple[float, float]:
     """Calculate one Newton duct-diameter step and aperture area."""
-    a1 = 0.25 * np.pi * d_i * d_i  # Area of aperture and duct (m^2)
+    a1 = 0.25 * jnp.pi * d_i * d_i  # Area of aperture and duct (m^2)
     a2 = 1.44 * a1
     a3 = a2
     k1 = 4 / 3 * d_i / (l1 + 4 / 3 * d_i)
@@ -346,6 +375,7 @@ def _newton_duct_step(d_i, l1, l2, l3, xmult_i, ceff_i) -> tuple[float, float]:
     return d_i - y / dy, a1
 
 
+@jax.jit
 def _newton_method_duct_diameter(
     d_i: float,
     s_i: float,
@@ -386,6 +416,7 @@ def _newton_method_duct_diameter(
     return d_i, ceff_i, nflag, d1max, converged
 
 
+@jax.jit
 def vacuum(  # noqa: PLR0917
     pfusmw,
     r0,
@@ -412,7 +443,7 @@ def vacuum(  # noqa: PLR0917
     temp_vv_chamber_gas_burn_end,
 ):
     """Calculate the vacuum pumping-system parameters."""
-    dsol = np.mean([dr_fw_plasma_gap_inboard, dr_fw_plasma_gap_outboard])
+    dsol = jnp.mean(jnp.asarray([dr_fw_plasma_gap_inboard, dr_fw_plasma_gap_outboard]))
     k = 1.38e-23
     densh = 7900.0
     fsolid = 0.9
@@ -421,7 +452,7 @@ def vacuum(  # noqa: PLR0917
     )
     thdsh = 0.0
     # Conductance multipliers in N₂, D-T, He, D-T order.
-    xmult = [1.0, 0.423, 0.378, 0.423]
+    xmult = jnp.array([1.0, 0.423, 0.378, 0.423])
 
     ogas, base_speed = _base_pumping_load(
         plasma_sarea, aw, dsol, outgrat_fw, pres_vv_chamber_base
@@ -429,7 +460,7 @@ def vacuum(  # noqa: PLR0917
     pend, pstart, volume = _burn_pumping_load(
         nplasma, k, temp_vv_chamber_gas_burn_end, plasma_vol, aw, dsol
     )
-    s = [base_speed, _dwell_pumping_speed(volume, tpump, pend, pstart)]
+    s = jnp.array([base_speed, _dwell_pumping_speed(volume, tpump, pend, pstart)])
     fhe, helium_speed, fuel_speed = _fuel_pumping_loads(
         pfus, frate, pres_div_chamber_burn
     )
@@ -439,8 +470,8 @@ def vacuum(  # noqa: PLR0917
     cmax = 0.01
     pumpn = 1.0
     l1, l2, l3, ltot = _duct_lengths(thshldo, thtf)
-    ceff = np.full(4, 1e-6)
-    d = np.full(4, 1e-6)
+    ceff = jnp.full(4, 1e-6)
+    d = jnp.full(4, 1e-6)
     converged = True
 
     i = -1
@@ -668,7 +699,7 @@ class Vacuum(Model):
     ):
         """Calculate the vacuum-system parameters with the pure kernel."""
         pump_type = VacuumPumpType(self.data.vacuum.i_vacuum_pump_type)
-        sp = (
+        sp = jnp.asarray(
             [1.95, 1.8, 1.8, 1.8]
             if pump_type == VacuumPumpType.TURBOMOLECULAR
             else [9.0, 25.0, 5.0, 25.0]
@@ -698,7 +729,7 @@ class Vacuum(Model):
             thshldi,
             thtf,
             ritf,
-            n_tf_coils,
+            int(n_tf_coils),
             nplasma,
             ndiv,
             qtorus,
@@ -1070,7 +1101,7 @@ class VacuumVessel(Model):
             dr_fw_inboard,
             dr_fw_outboard,
         )
-        return np.mean([z_top, z_bottom])
+        return jnp.mean(jnp.asarray([z_top, z_bottom]))
 
     def output(self):
         """Output shield areas and volumes to log."""
