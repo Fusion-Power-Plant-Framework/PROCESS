@@ -581,8 +581,6 @@ def main_plot(
         ax19.set_position([0.025, 0.45, 0.5, 0.5])  # Half height, a bit wider, top left
         plot_superconducting_tf_wp(ax19, m_file, scan)
 
-        plot_tf_superconductor_state(_add_page("sc_state"), m_file, scan)
-
         _add_page("cable")
         if (
             m_file.get("i_tf_turn_type", scan=scan)
@@ -695,6 +693,7 @@ def main_plot(
                 dx_hts_tape_hastelloy=m_file.get("dx_tf_hts_tape_hastelloy", scan=scan),
                 show_legend=True,
             )
+        plot_tf_superconductor_state(_add_page("sc_state"), m_file, scan)
     else:
         ax19 = _add_page("tf_wp").add_subplot(211, aspect="equal")
         ax19.set_position([0.06, 0.55, 0.675, 0.4])

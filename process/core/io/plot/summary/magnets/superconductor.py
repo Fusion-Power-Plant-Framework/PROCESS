@@ -373,6 +373,27 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
         ax.plot(
             operating, j_op / 1e6, "*", color="tab:red", markersize=12, label="Operating"
         )
+        ax.set_xlim(ax.get_xlim())
+        j_critical_at_operating = values[np.searchsorted(x, operating)] / 1e6
+        if np.isfinite(j_critical_at_operating):
+            ax.plot(
+                [operating, operating],
+                [j_op_plot, j_critical_at_operating],
+                color="tab:red",
+                linestyle="--",
+                linewidth=1,
+                zorder=1.5,
+            )
+            ax.plot(
+                [ax.get_xlim()[0], operating],
+                [j_critical_at_operating, j_critical_at_operating],
+                color="tab:red",
+                linestyle="--",
+                linewidth=1,
+                zorder=1.5,
+            )
+        else:
+            logger.warning("Cannot draw TF critical-current guide at operating point")
         crossings = np.flatnonzero(
             (values[:-1] >= j_op)
             & (values[1:] <= j_op)
@@ -384,17 +405,36 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
             crossing = x[i] + (j_op - values[i]) * (x[i + 1] - x[i]) / (
                 values[i + 1] - values[i]
             )
+            ax.plot(
+                [operating, crossing],
+                [j_op_plot, j_op_plot],
+                color="tab:red",
+                linestyle="--",
+                linewidth=1,
+                zorder=1.5,
+            )
+            ax.plot(
+                [crossing, crossing],
+                [0, j_op_plot],
+                color="tab:red",
+                linestyle="--",
+                linewidth=1,
+                zorder=1.5,
+            )
             ax.axvspan(operating, crossing, color="tab:red", alpha=0.15)
             ax.text(
                 (operating + crossing) / 2,
-                0.5,
+                0.75,
                 f"{crossing - operating:.2f} {'T' if ax is ax_jb else 'K'}",
                 transform=ax.get_xaxis_transform(),
                 ha="center",
                 va="center",
                 rotation=90,
             )
-        ax.set(xlabel=label, ylabel="$J_c$ [MA/m$^2$]", ylim=(0, 3 * j_op / 1e6))
+        y_max = 3 * j_op_plot
+        if np.isfinite(j_critical_at_operating):
+            y_max = max(y_max, 1.05 * j_critical_at_operating)
+        ax.set(xlabel=label, ylabel="$J_c$ [MA/m$^2$]", ylim=(0, y_max))
         secondary = ax.secondary_yaxis(
             "right",
             functions=(
