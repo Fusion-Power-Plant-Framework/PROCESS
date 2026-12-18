@@ -244,7 +244,7 @@ def _divwade_divertor_heat_load(
     f_div_flux_expansion: float,
     nd_plasma_separatrix_electron: float,
     deg_div_field_plate: float,
-    rad_fraction_sol: float,
+    f_p_plasma_sol_rad: float,
     f_p_div_lower_separatrix: float,
     n_divertors: int,
 ) -> float:
@@ -275,7 +275,7 @@ def _divwade_divertor_heat_load(
         Electron density at separatrix [m-3].
     deg_div_field_plate :
         Field line angle wrt divertor target plate [degrees].
-    rad_fraction_sol :
+    f_p_plasma_sol_rad :
         SOL radiation fraction.
     f_p_div_lower_separatrix :
         Fraction of power to the lower divertor in double null configuration.
@@ -332,7 +332,7 @@ def _divwade_divertor_heat_load(
     )
 
     # Divertor heat load
-    hldiv_base = p_plasma_separatrix_mw * (1 - rad_fraction_sol) / area_wetted
+    hldiv_base = p_plasma_separatrix_mw * (1 - f_p_plasma_sol_rad) / area_wetted
 
     # For double null, calculate heat loads to upper and lower divertors
     # and use the highest
@@ -436,7 +436,7 @@ class Divertor(Model):
                 self.data.divertor.f_div_flux_expansion,
                 self.data.physics.nd_plasma_separatrix_electron,
                 self.data.divertor.deg_div_field_plate,
-                self.data.physics.rad_fraction_sol,
+                self.data.physics.f_p_plasma_sol_rad,
                 self.data.physics.f_p_div_lower_separatrix,
                 output=output,
             )
@@ -584,7 +584,7 @@ class Divertor(Model):
         f_div_flux_expansion: float,
         nd_plasma_separatrix_electron: float,
         deg_div_field_plate: float,
-        rad_fraction_sol: float,
+        f_p_plasma_sol_rad: float,
         f_p_div_lower_separatrix: float,
         output: bool,
     ) -> float:
@@ -618,7 +618,7 @@ class Divertor(Model):
             Electron density at separatrix [m-3].
         deg_div_field_plate :
             Field line angle wrt divertor target plate [degrees].
-        rad_fraction_sol :
+        f_p_plasma_sol_rad :
             SOL radiation fraction.
         f_p_div_lower_separatrix :
             Fraction of power to the lower divertor in double null configuration.
@@ -638,7 +638,7 @@ class Divertor(Model):
             f_div_flux_expansion,
             nd_plasma_separatrix_electron,
             deg_div_field_plate,
-            rad_fraction_sol,
+            f_p_plasma_sol_rad,
             f_p_div_lower_separatrix,
             self.data.divertor.n_divertors,
         )
