@@ -40,6 +40,9 @@ from process.core.io.plot.summary.magnets.cs import (
     plot_pf_cs_plasma_mutual_inductance,
 )
 from process.core.io.plot.summary.magnets.pf import plot_pf_dimensions
+from process.core.io.plot.summary.magnets.superconductor import (
+    plot_tf_superconductor_state,
+)
 from process.core.io.plot.summary.magnets.tf import (
     plot_corc_cable_geometry,
     plot_quench_time_evolution,
@@ -690,6 +693,7 @@ def main_plot(
                 dx_hts_tape_hastelloy=m_file.get("dx_tf_hts_tape_hastelloy", scan=scan),
                 show_legend=True,
             )
+        plot_tf_superconductor_state(_add_page("sc_state"), m_file, scan)
     else:
         ax19 = _add_page("tf_wp").add_subplot(211, aspect="equal")
         ax19.set_position([0.06, 0.55, 0.675, 0.4])

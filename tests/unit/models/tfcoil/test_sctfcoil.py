@@ -76,6 +76,124 @@ def step_sctfcoil(process_models):
 
 
 @pytest.mark.parametrize(
+    ("model", "surface", "effective_strain"),
+    [
+        (SuperconductorModel.ITER_NB3SN, "itersc", 0.005),
+        (SuperconductorModel.USER_DEFINED_NB3SN, "itersc", 0.005),
+        (SuperconductorModel.WST_NB3SN, "western_superconducting_nb3sn", 0.005),
+        (SuperconductorModel.DURHAM_NBTI, "gl_nbti", 0.01),
+    ],
+)
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_cable_model_strain_limit(cicc_sctfcoil, model, surface, effective_strain, sign):
+    data = cicc_sctfcoil.data
+    data.superconducting_tfcoil.i_strain_tf_superconductor = (
+        StrainTFSuperconductorType.RESIDUAL_MANUFACTURING_STRAIN
+    )
+    data.tfcoil.strain_tf_superconductor_residual = sign * 0.01
+    b_c0, t_c0 = (
+        (32.97, 16.06)
+        if model == SuperconductorModel.USER_DEFINED_NB3SN
+        else (model.b_crit_zero_field_strain, model.temp_crit_zero_field_strain)
+    )
+
+    limits = cicc_sctfcoil.tf_cable_in_conduit_superconductor_properties(
+        a_tf_turn_cable_space=0.001,
+        a_tf_turn=0.002,
+        a_tf_turn_cable_space_effective=0.0008,
+        f_a_tf_turn_cable_space_cooling=0.2,
+        b_tf_inboard_peak=7.0,
+        f_a_tf_turn_cable_copper=0.5,
+        c_tf_turn=10000.0,
+        j_tf_wp=5e6,
+        i_tf_superconductor=model,
+        f_strain_scale=1.0,
+        temp_tf_coolant_peak_field=4.75,
+        bcritsc=32.97,
+        tcritsc=16.06,
+        data=data,
+    )
+
+    expected = getattr(sctf.superconductors, surface)(
+        4.75, 7.0, sign * effective_strain, b_c0, t_c0
+    )[0]
+    assert limits.j_superconductor_critical == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("coil_fixture", ["croco_sctfcoil", "step_sctfcoil"])
+@pytest.mark.parametrize("strain", [-0.01, 0.01])
+@pytest.mark.parametrize("limit", [0.007, 0.006])
+def test_tape_model_strain_limit(request, coil_fixture, strain, limit, monkeypatch):
+    coil = request.getfixturevalue(coil_fixture)
+    model = SuperconductorModel.DURHAM_REBCO
+    monkeypatch.setattr(model, "_strain_limit_", limit)
+    coil.data.superconducting_tfcoil.i_strain_tf_superconductor = (
+        StrainTFSuperconductorType.RESIDUAL_MANUFACTURING_STRAIN
+    )
+    coil.data.tfcoil.strain_tf_superconductor_residual = strain
+    properties = (
+        coil.tf_croco_superconductor_properties
+        if coil_fixture == "croco_sctfcoil"
+        else coil.tf_step_superconductor_properties
+    )
+    geometry = (
+        {"a_tf_croco_strand": 0.0001}
+        if coil_fixture == "croco_sctfcoil"
+        else {"n_tf_turn_superconducting_strands": 6}
+    )
+    limits = properties(
+        a_tf_turn=0.002,
+        b_tf_inboard_peak=10.0,
+        cur_tf_turn=10000.0,
+        temp_tf_peak=20.0,
+        i_tf_superconductor=model,
+        dr_tf_hts_tape=0.0001,
+        dx_tf_hts_tape_rebco=0.004,
+        dx_tf_hts_tape_total=0.004,
+        **geometry,
+    )
+    expected = sctf.superconductors.gl_rebco(
+        20.0,
+        10.0,
+        np.copysign(limit, strain),
+        model.b_crit_zero_field_strain,
+        model.temp_crit_zero_field_strain,
+    )[0]
+    assert limits.j_superconductor_critical == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("coil_fixture", ["croco_sctfcoil", "step_sctfcoil"])
+def test_hazelton_strain_limit_still_logged(request, coil_fixture, caplog):
+    coil = request.getfixturevalue(coil_fixture)
+    coil.data.superconducting_tfcoil.i_strain_tf_superconductor = (
+        StrainTFSuperconductorType.RESIDUAL_MANUFACTURING_STRAIN
+    )
+    coil.data.tfcoil.strain_tf_superconductor_residual = 0.01
+    properties = (
+        coil.tf_croco_superconductor_properties
+        if coil_fixture == "croco_sctfcoil"
+        else coil.tf_step_superconductor_properties
+    )
+    geometry = (
+        {"a_tf_croco_strand": 0.0001}
+        if coil_fixture == "croco_sctfcoil"
+        else {"n_tf_turn_superconducting_strands": 6}
+    )
+    properties(
+        a_tf_turn=0.002,
+        b_tf_inboard_peak=10.0,
+        cur_tf_turn=10000.0,
+        temp_tf_peak=20.0,
+        i_tf_superconductor=SuperconductorModel.HAZELTON_ZHAI_REBCO,
+        dr_tf_hts_tape=0.0001,
+        dx_tf_hts_tape_rebco=0.004,
+        dx_tf_hts_tape_total=0.004,
+        **geometry,
+    )
+    assert "TF strain=0.01 was outside the region of applicability" in caplog.text
+
+
+@pytest.mark.parametrize(
     "model",
     [
         SuperconductorModel.CROCO_REBCO,
