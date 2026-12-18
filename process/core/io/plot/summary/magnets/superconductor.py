@@ -314,8 +314,8 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
     ax_surface = fig.add_subplot(222, projection="3d")
     ax_bt.set_position([0.08, 0.53, 0.38, 0.38])
     ax_surface.set_position([0.54, 0.49, 0.4, 0.44])
-    ax_jb.set_position([0.08, 0.1, 0.38, 0.3])
-    ax_jt.set_position([0.57, 0.1, 0.38, 0.3])
+    ax_jb.set_position([0.08, 0.1, 0.33, 0.3])
+    ax_jt.set_position([0.57, 0.1, 0.33, 0.3])
     contour = ax_bt.contourf(
         bs,
         ts,
@@ -395,5 +395,14 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
                 rotation=90,
             )
         ax.set(xlabel=label, ylabel="$J_c$ [MA/m$^2$]", ylim=(0, 3 * j_op / 1e6))
+        secondary = ax.secondary_yaxis(
+            "right",
+            functions=(
+                lambda current: current / j_op_plot,
+                lambda fraction: fraction * j_op_plot,
+            ),
+        )
+        secondary.set_ylabel("$J_c / J_{op}$")
+        secondary.minorticks_on()
         ax.grid(alpha=0.3)
         ax.legend()
