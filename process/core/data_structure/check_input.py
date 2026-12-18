@@ -787,7 +787,7 @@ def check_process(data: DataStructure, _inputs):
     # Integer turns option not yet available for REBCO taped turns
 
     if (
-        data.tfcoil.i_tf_sc_mat == SuperconductorModel.CROCO_REBCO
+        data.tfcoil.i_tf_sc_mat == SuperconductorModel.REBCO_2G
         and TFWPIntegerTurnType(data.tfcoil.i_tf_turns_integer)
         == TFWPIntegerTurnType.INTEGER
     ):

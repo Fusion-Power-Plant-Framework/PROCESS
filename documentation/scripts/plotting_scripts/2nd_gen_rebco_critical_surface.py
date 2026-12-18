@@ -8,10 +8,10 @@ from process.models import superconductors
 from process.models.superconductors import SuperconductorModel
 
 temp_c0max = (
-    SuperconductorModel.CROCO_REBCO.temp_crit_zero_field_strain
+    SuperconductorModel.REBCO_2G.temp_crit_zero_field_strain
 )  # Critical temperature (K) at zero field and strain
 b_c20max = (
-    SuperconductorModel.CROCO_REBCO.b_crit_zero_field_strain
+    SuperconductorModel.REBCO_2G.b_crit_zero_field_strain
 )  # Upper critical field (T) for superconductor at zero temperature and strain
 epsilon = 0.00  # Strain in superconductor
 

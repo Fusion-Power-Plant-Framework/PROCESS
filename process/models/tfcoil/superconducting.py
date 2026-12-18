@@ -3765,11 +3765,9 @@ class CROCOSuperconductingTFCoil(SuperconductingTFCoil):
         match SuperconductorModel(i_tf_superconductor):
             # =================================================================
 
-            case SuperconductorModel.CROCO_REBCO:
-                b_c20_max = (
-                    SuperconductorModel.CROCO_REBCO.b_crit_zero_field_strain
-                )  # [T]
-                t_c0 = SuperconductorModel.CROCO_REBCO.temp_crit_zero_field_strain  # [K]
+            case SuperconductorModel.REBCO_2G:
+                b_c20_max = SuperconductorModel.REBCO_2G.b_crit_zero_field_strain  # [T]
+                t_c0 = SuperconductorModel.REBCO_2G.temp_crit_zero_field_strain  # [K]
                 #  Find critical current density in superconducting cable, j_crit_cable
                 j_superconductor_critical, _, bc20m, tc0m = superconductors.jcrit_rebco(
                     temp_conductor=temp_tf_peak,
@@ -4689,11 +4687,9 @@ class STEPSuperconductingTFCoil(SuperconductingTFCoil):
         strain = self._get_tf_superconductor_strain(self.data)
 
         match SuperconductorModel(i_tf_superconductor):
-            case SuperconductorModel.CROCO_REBCO:
-                b_c20_max = (
-                    SuperconductorModel.CROCO_REBCO.b_crit_zero_field_strain
-                )  # [T]
-                t_c0 = SuperconductorModel.CROCO_REBCO.temp_crit_zero_field_strain  # [K]
+            case SuperconductorModel.REBCO_2G:
+                b_c20_max = SuperconductorModel.REBCO_2G.b_crit_zero_field_strain  # [T]
+                t_c0 = SuperconductorModel.REBCO_2G.temp_crit_zero_field_strain  # [K]
                 #  Find critical current density in superconducting cable, j_crit_cable
                 j_superconductor_critical, _, bc20m, tc0m = superconductors.jcrit_rebco(
                     temp_conductor=temp_tf_peak,

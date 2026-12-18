@@ -125,10 +125,10 @@ def jcrit_from_material(
         j_crit_cable = j_crit_cable_from_fraction(j_crit_sc, f_tf_conductor_copper, f_he)
 
     elif (
-        i_tf_sc_mat == SuperconductorModel.CROCO_REBCO
+        i_tf_sc_mat == SuperconductorModel.REBCO_2G
     ):  # ! "REBCO" 2nd generation HTS superconductor in CrCo strand
-        b_c20m = SuperconductorModel.CROCO_REBCO.b_crit_zero_field_strain
-        t_c0m = SuperconductorModel.CROCO_REBCO.temp_crit_zero_field_strain
+        b_c20m = SuperconductorModel.REBCO_2G.b_crit_zero_field_strain
+        t_c0m = SuperconductorModel.REBCO_2G.temp_crit_zero_field_strain
         j_crit_sc, _validity, _, _ = superconductors.jcrit_rebco(
             temp_conductor=t_helium,
             b_conductor=b_max,
