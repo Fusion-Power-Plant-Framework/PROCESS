@@ -86,14 +86,7 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
             return
 
     strain = 0.0
-    strain_models = {
-        SuperconductorModel.ITER_NB3SN,
-        SuperconductorModel.USER_DEFINED_NB3SN,
-        SuperconductorModel.WST_NB3SN,
-        SuperconductorModel.DURHAM_NBTI,
-        SuperconductorModel.DURHAM_REBCO,
-    }
-    if model in strain_models:
+    if model.uses_strain:
         candidates = []
         for names in (
             ("strain_z_tf_inboard_wp", "str_wp"),
@@ -339,7 +332,7 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
         label="Operating point",
     )
     title = f"{model.full_name}: critical surface"
-    if model in strain_models:
+    if model.uses_strain:
         title += f" at $\\epsilon$ = {strain:.2e}"
     ax_bt.set(xlabel="Magnetic field $B$ [T]", ylabel="Temperature $T$ [K]", title=title)
     ax_bt.legend(facecolor="lightgrey")
