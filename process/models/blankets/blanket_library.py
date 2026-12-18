@@ -3,7 +3,8 @@
 import logging
 from enum import IntEnum, unique
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.core import constants
 from process.core import process_output as po
@@ -68,6 +69,7 @@ class FWBlktCoolantLoopTypes(IntEnum):
 # ---------------------------------------------------------------------------
 
 
+@jax.jit
 def _blkt_internal_lower_height(
     z_plasma_xpoint_lower: float,
     dz_xpoint_divertor: float,
@@ -78,6 +80,7 @@ def _blkt_internal_lower_height(
     return z_plasma_xpoint_lower + dz_xpoint_divertor + dz_divertor - dz_blkt_upper
 
 
+@jax.jit
 def _blkt_internal_upper_height_single_null(
     z_plasma_xpoint_upper: float,
     dr_fw_plasma_gap_inboard: float,
@@ -94,11 +97,7 @@ def _blkt_internal_upper_height_single_null(
     )
 
 
-def _blkt_half_height(z_bottom: float, z_top: float) -> float:
-    """Average of the internal top and bottom heights (m)."""
-    return 0.5 * (z_top + z_bottom)
-
-
+@jax.jit
 def _coverage_adjusted_blanket_surfaces_volumes(
     a_inboard_full_coverage: float,
     a_total_full_coverage: float,
@@ -137,6 +136,7 @@ def _coverage_adjusted_blanket_surfaces_volumes(
     )
 
 
+@jax.jit
 def _dshaped_shell_radii(
     r_shld_inboard_inner: float,
     dr_shld_inboard: float,
@@ -161,7 +161,8 @@ def _dshaped_shell_radii(
     return r1, r2
 
 
-def _dshaped_blanket_areas(
+@jax.jit
+def calculate_dshaped_blkt_areas(
     r_shld_inboard_inner: float,
     dr_shld_inboard: float,
     dr_blkt_inboard: float,
@@ -172,7 +173,38 @@ def _dshaped_blanket_areas(
     dr_fw_outboard: float,
     dz_blkt_half: float,
 ) -> tuple[float, float, float]:
-    """Return inboard, outboard and total D-shaped blanket areas [m²]."""
+    """Calculate D-shaped blanket surface areas.
+
+    Parameters
+    ----------
+    r_shld_inboard_inner :
+        Inner radius of inboard shield [m].
+    dr_shld_inboard :
+        Thickness of inboard shield [m].
+    dr_blkt_inboard :
+        Thickness of inboard blanket [m].
+    dr_fw_inboard :
+        Thickness of inboard first wall [m].
+    dr_fw_plasma_gap_inboard :
+        Radial gap between inboard first wall and plasma [m].
+    rminor :
+        Minor radius of the plasma [m].
+    dr_fw_plasma_gap_outboard :
+        Radial gap between outboard first wall and plasma [m].
+    dr_fw_outboard :
+        Thickness of outboard first wall [m].
+    dz_blkt_half :
+        Half-height of the blanket [m].
+
+    Returns
+    -------
+    :
+        Tuple containing inboard blanket surface area [m²],
+    :
+        outboard blanket surface area [m²],
+    :
+        total blanket surface area [m²].
+    """
     r1, r2 = _dshaped_shell_radii(
         r_shld_inboard_inner,
         dr_shld_inboard,
@@ -186,7 +218,8 @@ def _dshaped_blanket_areas(
     return dshellarea(rmajor=r1, rminor=r2, zminor=dz_blkt_half)
 
 
-def _dshaped_blanket_volumes(
+@jax.jit
+def calculate_dshaped_blkt_volumes(
     r_shld_inboard_inner: float,
     dr_shld_inboard: float,
     dr_blkt_inboard: float,
@@ -199,7 +232,42 @@ def _dshaped_blanket_volumes(
     dr_blkt_outboard: float,
     dz_blkt_upper: float,
 ) -> tuple[float, float, float]:
-    """Return inboard, outboard and total D-shaped blanket volumes [m³]."""
+    """Calculate D-shaped blanket volumes.
+
+    Parameters
+    ----------
+    r_shld_inboard_inner :
+        Inner radius of inboard shield [m].
+    dr_shld_inboard :
+        Thickness of inboard shield [m].
+    dr_blkt_inboard :
+        Thickness of inboard blanket [m].
+    dr_fw_inboard :
+        Thickness of inboard first wall [m].
+    dr_fw_plasma_gap_inboard :
+        Radial gap between inboard first wall and plasma [m].
+    rminor :
+        Minor radius of the plasma [m].
+    dr_fw_plasma_gap_outboard :
+        Radial gap between outboard first wall and plasma [m].
+    dr_fw_outboard :
+        Thickness of outboard first wall [m].
+    dz_blkt_half :
+        Half-height of the blanket [m].
+    dr_blkt_outboard :
+        Thickness of outboard blanket [m].
+    dz_blkt_upper :
+        Upper vertical thickness of the blanket [m].
+
+    Returns
+    -------
+    :
+        inboard blanket volume [m³]
+    :
+        outboard blanket volume [m³],
+    :
+        total blanket volume [m³].
+    """
     r1, r2 = _dshaped_shell_radii(
         r_shld_inboard_inner,
         dr_shld_inboard,
@@ -220,6 +288,7 @@ def _dshaped_blanket_volumes(
     )
 
 
+@jax.jit
 def _elliptical_shell_radii(
     rmajor: float,
     rminor: float,
@@ -234,14 +303,13 @@ def _elliptical_shell_radii(
     """Return the shell centre radius and inboard/outboard widths [m]."""
     # The centre of the two ellipses coincides in radius with the plasma top.
     r1 = rmajor - rminor * triang
-    r2 = r1 - r_shld_inboard_inner
-    r2 = r2 - dr_shld_inboard - dr_blkt_inboard
-    r3 = r_shld_outboard_outer - r1
-    r3 = r3 - dr_shld_outboard - dr_blkt_outboard
+    r2 = r1 - r_shld_inboard_inner - dr_shld_inboard - dr_blkt_inboard
+    r3 = r_shld_outboard_outer - r1 - dr_shld_outboard - dr_blkt_outboard
     return r1, r2, r3
 
 
-def _elliptical_blanket_areas(
+@jax.jit
+def calculate_elliptical_blkt_areas(
     rmajor: float,
     rminor: float,
     triang: float,
@@ -253,7 +321,40 @@ def _elliptical_blanket_areas(
     dr_blkt_outboard: float,
     dz_blkt_half: float,
 ) -> tuple[float, float, float]:
-    """Return full-coverage inboard, outboard and total elliptical areas [m²]."""
+    """Calculate elliptical blanket surface areas.
+
+    Parameters
+    ----------
+    rmajor :
+        Major radius of the plasma [m].
+    rminor :
+        Minor radius of the plasma [m].
+    triang :
+        Triangularity of the plasma.
+    r_shld_inboard_inner :
+        Inner radius of inboard shield [m].
+    dr_shld_inboard :
+        Thickness of inboard shield [m].
+    dr_blkt_inboard :
+        Thickness of inboard blanket [m].
+    r_shld_outboard_outer :
+        Outer radius of outboard shield [m].
+    dr_shld_outboard :
+        Thickness of outboard shield [m].
+    dr_blkt_outboard :
+        Thickness of outboard blanket [m].
+    dz_blkt_half :
+        Half-height of the blanket [m].
+
+    Returns
+    -------
+    :
+        inboard blanket surface area [m²],
+    :
+        outboard blanket surface area [m²],
+    :
+        total blanket surface area [m²].
+    """
     r1, r2, r3 = _elliptical_shell_radii(
         rmajor,
         rminor,
@@ -268,7 +369,8 @@ def _elliptical_blanket_areas(
     return eshellarea(r1, r2, r3, dz_blkt_half)
 
 
-def _elliptical_blanket_volumes(
+@jax.jit
+def calculate_elliptical_blkt_volumes(
     rmajor: float,
     rminor: float,
     triang: float,
@@ -281,7 +383,42 @@ def _elliptical_blanket_volumes(
     dz_blkt_half: float,
     dz_blkt_upper: float,
 ) -> tuple[float, float, float]:
-    """Return full-coverage inboard, outboard and total elliptical volumes [m³]."""
+    """Calculate elliptical blanket volumes.
+
+    Parameters
+    ----------
+    rmajor :
+        Major radius of the plasma [m].
+    rminor :
+        Minor radius of the plasma [m].
+    triang :
+        Triangularity of the plasma.
+    r_shld_inboard_inner :
+        Inner radius of inboard shield [m].
+    dr_shld_inboard :
+        Thickness of inboard shield [m].
+    dr_blkt_inboard :
+        Thickness of inboard blanket [m].
+    r_shld_outboard_outer :
+        Outer radius of outboard shield [m].
+    dr_shld_outboard :
+        Thickness of outboard shield [m].
+    dr_blkt_outboard :
+        Thickness of outboard blanket [m].
+    dz_blkt_half :
+        Half-height of the blanket [m].
+    dz_blkt_upper :
+        Upper vertical thickness of the blanket [m].
+
+    Returns
+    -------
+    :
+        inboard blanket volume [m³]
+    :
+        outboard blanket volume [m³],
+    :
+        total blanket volume [m³].
+    """
     r1, r2, r3 = _elliptical_shell_radii(
         rmajor,
         rminor,
@@ -304,18 +441,34 @@ def _elliptical_blanket_volumes(
     )
 
 
+@jax.jit
 def _ramanujan_perimeter(a: float, b: float) -> float:
     """Ellipse circumference using the Ramanujan approximation (m)."""
-    return np.pi * (3.0 * (a + b) - np.sqrt((3.0 * a + b) * (a + 3.0 * b)))
+    return jnp.pi * (3.0 * (a + b) - jnp.sqrt((3.0 * a + b) * (a + 3.0 * b)))
 
 
-def _dshaped_inboard_poloidal_segment_length(
+@jax.jit
+def calculate_dshaped_inboard_blkt_segment_poloidal(
     dz_blkt_half: float, n_blkt_inboard_modules_poloidal: int
 ) -> float:
-    """Divide the vertical inboard surface height into poloidal segments [m]."""
+    """Calculate D-shaped inboard blanket module poloidal segment length.
+
+    Parameters
+    ----------
+    dz_blkt_half :
+        Half-height of the blanket module [m].
+    n_blkt_inboard_modules_poloidal :
+        Number of inboard blanket modules in poloidal direction.
+
+    Returns
+    -------
+    :
+        Segment length of inboard blanket module in poloidal direction [m].
+    """
     return (2.0 * dz_blkt_half) / n_blkt_inboard_modules_poloidal
 
 
+@jax.jit
 def _dshaped_outboard_poloidal_perimeter(
     dr_fw_plasma_gap_inboard: float,
     rminor: float,
@@ -328,6 +481,162 @@ def _dshaped_outboard_poloidal_perimeter(
     return _ramanujan_perimeter(a, dz_blkt_half)
 
 
+@jax.jit
+def calculate_dshaped_outboard_blkt_segment_poloidal(
+    n_blkt_outboard_modules_poloidal: int,
+    dr_fw_plasma_gap_inboard: float,
+    rminor: float,
+    dr_fw_plasma_gap_outboard: float,
+    dz_blkt_half: float,
+    n_divertors: int,
+    f_ster_div_single: float,
+) -> float:
+    """Calculate D-shaped outboard blanket module poloidal segment length.
+
+    Parameters
+    ----------
+    n_blkt_outboard_modules_poloidal :
+        Number of outboard blanket modules in poloidal direction.
+    dr_fw_plasma_gap_inboard :
+        Radial gap between inboard first wall and plasma [m].
+    rminor :
+        Minor radius of the plasma [m].
+    dr_fw_plasma_gap_outboard :
+        Radial gap between outboard first wall and plasma [m].
+    dz_blkt_half :
+        Half-height of the blanket module [m].
+    n_divertors :
+        Number of divertors (1 for single null, 2 for double null).
+    f_ster_div_single :
+        Fractional poloidal length of the divertor in single null configuration.
+
+    Returns
+    -------
+    :
+        Segment length of outboard blanket module in poloidal direction [m].
+    """
+    ptor = _dshaped_outboard_poloidal_perimeter(
+        dr_fw_plasma_gap_inboard, rminor, dr_fw_plasma_gap_outboard, dz_blkt_half
+    )
+
+    # Divertor poloidal fraction: double null removes two divertor segments
+    # (n_divertors topology switch resolved here, not in the kernel)
+    # kit hcll version only had the single null option
+    f_divertor_poloidal = n_divertors * f_ster_div_single
+
+    return _poloidal_segment_length(
+        ptor, f_divertor_poloidal, n_blkt_outboard_modules_poloidal
+    )
+
+
+@jax.jit
+def calculate_elliptical_inboard_blkt_segment_poloidal(
+    rmajor: float,
+    rminor: float,
+    triang: float,
+    dr_fw_plasma_gap_inboard: float,
+    dz_blkt_half: float,
+    n_blkt_inboard_modules_poloidal: int,
+    n_divertors: int,
+    f_ster_div_single: float,
+) -> float:
+    """Calculate elliptical inboard blanket module poloidal segment length.
+
+    Parameters
+    ----------
+    rmajor :
+        Major radius of the plasma [m].
+    rminor :
+        Minor radius of the plasma [m].
+    triang :
+        Triangularity of the plasma.
+    dr_fw_plasma_gap_inboard :
+        Radial gap between inboard first wall and plasma [m].
+    dz_blkt_half :
+        Half-height of the blanket module [m].
+    n_blkt_inboard_modules_poloidal :
+        Number of inboard blanket modules in poloidal direction.
+    n_divertors :
+        Number of divertors (1 for single null, 2 for double null).
+    f_ster_div_single :
+        Fractional poloidal length of the divertor in single null configuration.
+
+    Returns
+    -------
+    :
+        Segment length of inboard blanket module in poloidal direction [m].
+    """
+    ptor = _elliptical_inboard_poloidal_perimeter(
+        rmajor, rminor, triang, dr_fw_plasma_gap_inboard, dz_blkt_half
+    )
+
+    # Calculate inboard blanket poloidal length and segment,
+    # subtracting divertor length (m)
+    # Assume divertor lies between the two ellipses,
+    # so fraction f_ster_div_single still applies
+    # kit hcll version only had the single null option
+    # (n_divertors topology switch resolved here, not in the kernel)
+    f_divertor_poloidal = n_divertors * f_ster_div_single
+
+    return _poloidal_segment_length(
+        ptor, f_divertor_poloidal, n_blkt_inboard_modules_poloidal
+    )
+
+
+@jax.jit
+def calculate_elliptical_outboard_blkt_segment_poloidal(
+    rmajor: float,
+    rminor: float,
+    triang: float,
+    dz_blkt_half: float,
+    dr_fw_plasma_gap_outboard: float,
+    n_blkt_outboard_modules_poloidal: int,
+    n_divertors: int,
+    f_ster_div_single: float,
+) -> float:
+    """Calculate elliptical outboard blanket module poloidal segment length.
+
+    Parameters
+    ----------
+    rmajor :
+        Major radius of the plasma [m].
+    rminor :
+        Minor radius of the plasma [m].
+    triang :
+        Triangularity of the plasma.
+    dz_blkt_half :
+        Half-height of the blanket module [m].
+    dr_fw_plasma_gap_outboard :
+        Radial gap between outboard first wall and plasma [m].
+    n_blkt_outboard_modules_poloidal :
+        Number of outboard blanket modules in poloidal direction.
+    n_divertors :
+        Number of divertors (1 for single null, 2 for double null).
+    f_ster_div_single :
+        Fractional poloidal length of the divertor in single null configuration.
+
+    Returns
+    -------
+    :
+        Segment length of outboard blanket module in poloidal direction [m].
+    """
+    ptor = _elliptical_outboard_poloidal_perimeter(
+        rmajor, rminor, triang, dr_fw_plasma_gap_outboard, dz_blkt_half
+    )
+
+    # kit hcll version only had the single null option
+    # Calculate outboard blanket poloidal length and segment,
+    # subtracting divertor length (m)
+    # (n_divertors topology switch resolved here, not in the kernel)
+    #
+    f_divertor_poloidal = n_divertors * f_ster_div_single
+
+    return _poloidal_segment_length(
+        ptor, f_divertor_poloidal, n_blkt_outboard_modules_poloidal
+    )
+
+
+@jax.jit
 def _elliptical_inboard_poloidal_perimeter(
     rmajor: float,
     rminor: float,
@@ -342,6 +651,7 @@ def _elliptical_inboard_poloidal_perimeter(
     return _ramanujan_perimeter(a, dz_blkt_half)
 
 
+@jax.jit
 def _elliptical_outboard_poloidal_perimeter(
     rmajor: float,
     rminor: float,
@@ -356,22 +666,25 @@ def _elliptical_outboard_poloidal_perimeter(
     return _ramanujan_perimeter(a, dz_blkt_half)
 
 
+@jax.jit
 def _toroidal_segment_length(
     n_modules_toroidal: int, rmajor: float, rminor: float, dr_fw_plasma_gap: float
 ) -> float:
     """Return the mid-plane toroidal segment length from radial dimensions [m]."""
-    return (2.0 * np.pi * (rmajor + rminor + dr_fw_plasma_gap)) / n_modules_toroidal
+    return (2.0 * jnp.pi * (rmajor + rminor + dr_fw_plasma_gap)) / n_modules_toroidal
 
 
+@jax.jit
 def _inboard_plasma_angle(
     rminor: float, dz_blkt_half: float, dr_fw_plasma_gap_inboard: float
 ) -> float:
     """Return the angle subtended by the inboard first wall [degrees]."""
-    return np.degrees(
-        2.0 * np.arctan(dz_blkt_half / (rminor + dr_fw_plasma_gap_inboard))
+    return jnp.degrees(
+        2.0 * jnp.arctan(dz_blkt_half / (rminor + dr_fw_plasma_gap_inboard))
     )
 
 
+@jax.jit
 def _outboard_plasma_angle(
     rminor: float,
     dr_blkt_outboard: float,
@@ -400,25 +713,28 @@ def _outboard_plasma_angle(
     :
         Poloidal angle subtended by outboard blanket at plasma mid-plane [degrees].
     """
-    return np.degrees(
+    return jnp.degrees(
         2.0
-        * np.arctan(
+        * jnp.arctan(
             dz_blkt_half
             / (rminor + dr_blkt_outboard + dr_fw_plasma_gap_outboard + dr_fw_outboard)
         )
     )
 
 
+@jax.jit
 def _poloidal_angle_fraction(angle_degrees: float) -> float:
     """Return the fraction of a full poloidal turn covered by the angle."""
     return angle_degrees / 360.0
 
 
+@jax.jit
 def _channel_radius_from_diameter(diameter: float) -> float:
     """Return the channel radius [m] from the hydraulic diameter [m]."""
     return diameter / 2
 
 
+@jax.jit
 def _poloidal_segment_length(
     ptor: float, f_divertor_poloidal: float, n_modules_poloidal: int
 ) -> float:
@@ -430,11 +746,13 @@ def _poloidal_segment_length(
     return 0.5 * ptor * (1.0 - f_divertor_poloidal) / n_modules_poloidal
 
 
+@jax.jit
 def _outboard_plasma_angle_single_null(deg_div_poloidal_plasma: float) -> float:
     """Poloidal angle subtended by the outboard blanket, single-null (degrees)."""
     return 180.0 + deg_div_poloidal_plasma
 
 
+@jax.jit
 def _bz_liquid_radial_width_both_sides(
     len_radial_inboard: float,
     len_radial_outboard: float,
@@ -449,6 +767,7 @@ def _bz_liquid_radial_width_both_sides(
     )
 
 
+@jax.jit
 def _bz_liquid_toroidal_width_both_sides(
     len_toroidal_inboard: float,
     len_toroidal_outboard: float,
@@ -463,6 +782,7 @@ def _bz_liquid_toroidal_width_both_sides(
     )
 
 
+@jax.jit
 def _bz_liquid_radial_width_outboard(
     len_radial_outboard: float, r_f_liq_ob: float, nopol: float
 ) -> float:
@@ -470,6 +790,7 @@ def _bz_liquid_radial_width_outboard(
     return (len_radial_outboard * r_f_liq_ob) / nopol
 
 
+@jax.jit
 def _bz_liquid_toroidal_width_outboard(
     len_toroidal_outboard: float, w_f_liq_ob: float, nopipes: float
 ) -> float:
@@ -477,6 +798,7 @@ def _bz_liquid_toroidal_width_outboard(
     return (len_toroidal_outboard * w_f_liq_ob) / nopipes
 
 
+@jax.jit
 def _bz_pipes_too_small_both_sides(
     len_poloidal_inboard: float, len_poloidal_outboard: float, b_bz_liq: float
 ) -> bool:
@@ -486,11 +808,13 @@ def _bz_pipes_too_small_both_sides(
     )
 
 
+@jax.jit
 def _bz_pipes_too_small_outboard(len_poloidal_outboard: float, b_bz_liq: float) -> bool:
     """True if the outboard poloidal segment is shorter than three pipe widths."""
     return len_poloidal_outboard < (b_bz_liq * 3)
 
 
+@jax.jit
 def _channel_total_length(
     n_radial_sections: float,
     len_radial: float,
@@ -501,6 +825,7 @@ def _channel_total_length(
     return n_radial_sections * len_radial + n_poloidal_sections * len_poloidal
 
 
+@jax.jit
 def _midpoint_temperature(temp_a: float, temp_b: float) -> float:
     """Mid value of an inlet/outlet temperature pair (K)."""
     return (temp_a + temp_b) * 0.5
@@ -508,9 +833,10 @@ def _midpoint_temperature(temp_a: float, temp_b: float) -> float:
 
 def _coolant_density_out_of_range(density: float) -> bool:
     """True if a coolant density is non-physical."""
-    return density > 1e9 or density <= 0 or np.isnan(density)
+    return density > 1e9 or density <= 0 or jnp.isnan(density)
 
 
+@jax.jit
 def _pbli_properties(mid_temp_liq: float) -> tuple[float, float, float, float, float]:
     """PbLi density, specific heat, thermal conductivity, viscosity and
     electrical conductivity at the mid temperature (K).
@@ -543,7 +869,7 @@ def _pbli_properties(mid_temp_liq: float) -> tuple[float, float, float, float, f
 
 def _pbli_outside_temperature_range(mid_temp_liq: float) -> bool:
     """True if the mid temperature is outside the PbLi property validity ranges."""
-    t_ranges = np.zeros((5, 2))
+    t_ranges = jnp.zeros((5, 2))
 
     t_ranges[:4, 0] = 508.0
     t_ranges[:4, 1] = 880.0
@@ -556,6 +882,7 @@ def _pbli_outside_temperature_range(mid_temp_liq: float) -> bool:
     )
 
 
+@jax.jit
 def _li_properties(mid_temp_liq: float) -> tuple[float, float, float, float]:
     """Li density, specific heat, viscosity and electrical conductivity at the
     mid temperature (K).
@@ -572,8 +899,8 @@ def _li_properties(mid_temp_liq: float) -> tuple[float, float, float, float]:
         - (5.265e-3 * mid_temp_liq)
         + (2.628e6 * mid_temp_liq ** (-2))
     )
-    dynamic_viscosity = np.exp(
-        -4.16 - (0.64 * np.log(mid_temp_liq)) + (262.1 / mid_temp_liq)
+    dynamic_viscosity = jnp.exp(
+        -4.16 - (0.64 * jnp.log(mid_temp_liq)) + (262.1 / mid_temp_liq)
     )
     electrical_conductivity = (
         (0.9249e9 * mid_temp_liq) + 2.3167e6 - (0.7131e3 * mid_temp_liq)
@@ -581,6 +908,7 @@ def _li_properties(mid_temp_liq: float) -> tuple[float, float, float, float]:
     return density, specific_heat, dynamic_viscosity, electrical_conductivity
 
 
+@jax.jit
 def _blanket_field_ib_present(
     b_plasma_toroidal_on_axis: float,
     rmajor: float,
@@ -595,6 +923,7 @@ def _blanket_field_ib_present(
     )
 
 
+@jax.jit
 def _blanket_field_ib_absent(
     b_plasma_toroidal_on_axis: float, rmajor: float, aspect: float
 ) -> float:
@@ -602,6 +931,7 @@ def _blanket_field_ib_absent(
     return b_plasma_toroidal_on_axis * rmajor / (rmajor - (rmajor / aspect))
 
 
+@jax.jit
 def _blanket_field_ob(
     b_plasma_toroidal_on_axis: float,
     rmajor: float,
@@ -616,21 +946,24 @@ def _blanket_field_ob(
     )
 
 
+@jax.jit
 def _hartmann_numbers(
-    b_mag_blkt: np.ndarray, a_bz_liq: float, conduct_liq: float, vsc_liq: float
-) -> np.ndarray:
+    b_mag_blkt: jnp.ndarray, a_bz_liq: float, conduct_liq: float, vsc_liq: float
+) -> jnp.ndarray:
     """Hartmann numbers for the inboard and outboard blanket breeder flows."""
     con_vsc_rat = conduct_liq / vsc_liq
-    return np.asarray(b_mag_blkt) * a_bz_liq / 2.0 * np.sqrt(con_vsc_rat)
+    return jnp.asarray(b_mag_blkt) * a_bz_liq / 2.0 * jnp.sqrt(con_vsc_rat)
 
 
+@jax.jit
 def _circular_channel_velocity(
     mass_flow_rate: float, flow_density: float, radius_channel: float
 ) -> float:
     """Velocity in a circular channel (m/s)."""
-    return mass_flow_rate / (flow_density * np.pi * radius_channel * radius_channel)
+    return mass_flow_rate / (flow_density * jnp.pi * radius_channel * radius_channel)
 
 
+@jax.jit
 def _rectangular_channel_velocity(
     mass_flow_rate: float, flow_density: float, a_channel: float, b_channel: float
 ) -> float:
@@ -638,6 +971,7 @@ def _rectangular_channel_velocity(
     return mass_flow_rate / (flow_density * a_channel * b_channel)
 
 
+@jax.jit
 def _mhd_pressure_drop_thin_conducting_walls(
     vel: float,
     conduct_liq: float,
@@ -660,6 +994,7 @@ def _mhd_pressure_drop_thin_conducting_walls(
     return kp * conduct_liq * vel * (b_mag**2) * l_channel
 
 
+@jax.jit
 def _mhd_pressure_drop_insulating_fci(
     vel: float,
     vsc: float,
@@ -671,9 +1006,10 @@ def _mhd_pressure_drop_insulating_fci(
     """MHD pressure drop per long poloidal section, perfectly insulating FCIs
     [Mal1995] (Pa).
     """
-    return vel * b_mag * l_channel * np.sqrt(conduct_liq * vsc / half_wth_a)
+    return vel * b_mag * l_channel * jnp.sqrt(conduct_liq * vsc / half_wth_a)
 
 
+@jax.jit
 def _channel_count(
     f_a_blkt_cooling_channels: float,
     vol_blkt: float,
@@ -685,10 +1021,11 @@ def _channel_count(
     Assumes up/down flow, two 90 degree bends per length.
     """
     return (f_a_blkt_cooling_channels * vol_blkt) / (
-        np.pi * radius_fw_channel * radius_fw_channel * len_channel_total
+        jnp.pi * radius_fw_channel * radius_fw_channel * len_channel_total
     )
 
 
+@jax.jit
 def _pipe_count(
     nopipes: float, n_modules_toroidal: float, n_modules_poloidal: float
 ) -> float:
@@ -696,16 +1033,19 @@ def _pipe_count(
     return nopipes * n_modules_toroidal * n_modules_poloidal
 
 
+@jax.jit
 def _channel_mass_flow(mflow_total: float, n_channels: float) -> float:
     """Mass flow rate per coolant pipe (kg/s)."""
     return mflow_total / n_channels
 
 
+@jax.jit
 def _breeder_mass_flow_per_pipe(mflow_liq: float, npblk: float) -> float:
     """Liquid breeder mass flow rate per pipe (kg/s)."""
     return mflow_liq / npblk
 
 
+@jax.jit
 def _breeder_recirculation_flow(n_liq_recirc: float, wht_liq: float) -> float:
     """Breeder mass flow rate for tritium extraction (kg/s).
 
@@ -714,11 +1054,13 @@ def _breeder_recirculation_flow(n_liq_recirc: float, wht_liq: float) -> float:
     return (n_liq_recirc * wht_liq) / (24 * 3600)
 
 
+@jax.jit
 def _partitioned_heat_mw(p_total_mw: float, part: float, total: float) -> float:
     """Nuclear heat (MW) assigned to a part of a total by a geometric fraction."""
     return p_total_mw * part / total
 
 
+@jax.jit
 def _structure_or_breeder_heat_mw(
     p_total_mw: float, heat_fraction: float, vol_part: float, vol_total: float
 ) -> float:
@@ -726,14 +1068,78 @@ def _structure_or_breeder_heat_mw(
     return (p_total_mw * heat_fraction) * (vol_part / vol_total)
 
 
+@jax.jit
 def _fw_heat_fraction(p_fw_mw: float, psurf_fw: float, p_bz_mw: float) -> float:
     """Fraction of heat removed by the first wall in a shared coolant loop."""
     return (p_fw_mw + psurf_fw) / (p_fw_mw + psurf_fw + p_bz_mw)
 
 
+@jax.jit
 def _mixed_coolant_temperature(fraction: float, t_hot: float, t_cold: float) -> float:
     """Coolant temperature after mixing a fraction of hot and cold coolant (K)."""
     return (fraction * t_hot) + (1 - fraction) * t_cold
+
+
+@jax.jit
+def calculate_blkt_half_height_1_divertor(
+    z_plasma_xpoint_lower: float,
+    dz_xpoint_divertor: float,
+    dz_divertor: float,
+    z_plasma_xpoint_upper: float,
+    dr_fw_plasma_gap_inboard: float,
+    dr_fw_plasma_gap_outboard: float,
+    dr_fw_inboard: float,
+    dr_fw_outboard: float,
+    dz_blkt_upper: float,
+) -> float:
+    """Calculate the blanket half-height based on plasma and component geometry.
+
+    Parameters
+    ----------
+    z_plasma_xpoint_lower :
+        Lower vertical position of the plasma x-point [m].
+    dz_xpoint_divertor :
+        Vertical distance from x-point to divertor [m].
+    dz_divertor :
+        Vertical thickness of the divertor [m].
+    z_plasma_xpoint_upper :
+        Upper vertical position of the plasma x-point [m].
+    dr_fw_plasma_gap_inboard :
+        Radial gap between first wall and plasma on inboard side [m].
+    dr_fw_plasma_gap_outboard :
+        Radial gap between first wall and plasma on outboard side [m].
+    dr_fw_inboard :
+        Radial thickness of the first wall on inboard side [m].
+    dr_fw_outboard :
+        Radial thickness of the first wall on outboard side [m].
+    dz_blkt_upper :
+        Vertical thickness of the upper blanket [m].
+
+    Returns
+    -------
+    float
+        Calculated blanket half-height [m].
+    """
+    # Calculate component internal lower half-height (m)
+    # Blanket
+    z_bottom = _blkt_internal_lower_height(
+        z_plasma_xpoint_lower=z_plasma_xpoint_lower,
+        dz_xpoint_divertor=dz_xpoint_divertor,
+        dz_divertor=dz_divertor,
+        dz_blkt_upper=dz_blkt_upper,
+    )
+
+    # Calculate component internal upper half-height (m)
+    z_top = _blkt_internal_upper_height_single_null(
+        z_plasma_xpoint_upper=z_plasma_xpoint_upper,
+        dr_fw_plasma_gap_inboard=dr_fw_plasma_gap_inboard,
+        dr_fw_plasma_gap_outboard=dr_fw_plasma_gap_outboard,
+        dr_fw_inboard=dr_fw_inboard,
+        dr_fw_outboard=dr_fw_outboard,
+    )
+
+    # Average of top and bottom (m)
+    return jnp.mean((z_bottom, z_top))
 
 
 class BlanketLibrary(Model):
@@ -757,18 +1163,25 @@ class BlanketLibrary(Model):
         """
         # Calculate half-height
         # Blanket
-        self.data.blanket.dz_blkt_half = self.calculate_blkt_half_height(
-            z_plasma_xpoint_lower=self.data.build.z_plasma_xpoint_lower,
-            dz_xpoint_divertor=self.data.build.dz_xpoint_divertor,
-            dz_divertor=self.data.divertor.dz_divertor,
-            z_plasma_xpoint_upper=self.data.build.z_plasma_xpoint_upper,
-            dr_fw_plasma_gap_inboard=self.data.build.dr_fw_plasma_gap_inboard,
-            dr_fw_plasma_gap_outboard=self.data.build.dr_fw_plasma_gap_outboard,
-            dr_fw_inboard=self.data.build.dr_fw_inboard,
-            dr_fw_outboard=self.data.build.dr_fw_outboard,
-            dz_blkt_upper=self.data.build.dz_blkt_upper,
-            n_divertors=self.data.divertor.n_divertors,
-        )
+        if self.data.divertor.n_divertors == 2:
+            self.data.blanket.dz_blkt_half = _blkt_internal_lower_height(
+                z_plasma_xpoint_lower=self.data.build.z_plasma_xpoint_lower,
+                dz_xpoint_divertor=self.data.build.dz_xpoint_divertor,
+                dz_divertor=self.data.divertor.dz_divertor,
+                dz_blkt_upper=self.data.build.dz_blkt_upper,
+            )
+        else:
+            self.data.blanket.dz_blkt_half = calculate_blkt_half_height_1_divertor(
+                z_plasma_xpoint_lower=self.data.build.z_plasma_xpoint_lower,
+                dz_xpoint_divertor=self.data.build.dz_xpoint_divertor,
+                dz_divertor=self.data.divertor.dz_divertor,
+                z_plasma_xpoint_upper=self.data.build.z_plasma_xpoint_upper,
+                dr_fw_plasma_gap_inboard=self.data.build.dr_fw_plasma_gap_inboard,
+                dr_fw_plasma_gap_outboard=self.data.build.dr_fw_plasma_gap_outboard,
+                dr_fw_inboard=self.data.build.dr_fw_inboard,
+                dr_fw_outboard=self.data.build.dr_fw_outboard,
+                dz_blkt_upper=self.data.build.dz_blkt_upper,
+            )
 
         # D-shaped blanket and shield
         if (
@@ -779,7 +1192,7 @@ class BlanketLibrary(Model):
                 self.data.build.a_blkt_inboard_surface_full_coverage,
                 self.data.build.a_blkt_outboard_surface_full_coverage,
                 self.data.build.a_blkt_total_surface_full_coverage,
-            ) = self.calculate_dshaped_blkt_areas(
+            ) = calculate_dshaped_blkt_areas(
                 r_shld_inboard_inner=self.data.build.r_shld_inboard_inner,
                 dr_shld_inboard=self.data.build.dr_shld_inboard,
                 dr_blkt_inboard=self.data.build.dr_blkt_inboard,
@@ -848,309 +1261,6 @@ class BlanketLibrary(Model):
 
         # Apply coverage factors to volumes and surface areas
         self.apply_coverage_factors()
-
-    @staticmethod
-    def calculate_blkt_half_height(
-        z_plasma_xpoint_lower: float,
-        dz_xpoint_divertor: float,
-        dz_divertor: float,
-        z_plasma_xpoint_upper: float,
-        dr_fw_plasma_gap_inboard: float,
-        dr_fw_plasma_gap_outboard: float,
-        dr_fw_inboard: float,
-        dr_fw_outboard: float,
-        dz_blkt_upper: float,
-        n_divertors: int,
-    ) -> float:
-        """Calculate the blanket half-height based on plasma and component geometry.
-
-        Parameters
-        ----------
-        z_plasma_xpoint_lower :
-            Lower vertical position of the plasma x-point [m].
-        dz_xpoint_divertor :
-            Vertical distance from x-point to divertor [m].
-        dz_divertor :
-            Vertical thickness of the divertor [m].
-        z_plasma_xpoint_upper :
-            Upper vertical position of the plasma x-point [m].
-        dr_fw_plasma_gap_inboard :
-            Radial gap between first wall and plasma on inboard side [m].
-        dr_fw_plasma_gap_outboard :
-            Radial gap between first wall and plasma on outboard side [m].
-        dr_fw_inboard :
-            Radial thickness of the first wall on inboard side [m].
-        dr_fw_outboard :
-            Radial thickness of the first wall on outboard side [m].
-        dz_blkt_upper :
-            Vertical thickness of the upper blanket [m].
-        n_divertors :
-            Number of divertors (1 for single null, 2 for double null).
-
-        Returns
-        -------
-        float
-            Calculated blanket half-height [m].
-        """
-        # Calculate component internal lower half-height (m)
-        # Blanket
-        z_bottom = _blkt_internal_lower_height(
-            z_plasma_xpoint_lower=z_plasma_xpoint_lower,
-            dz_xpoint_divertor=dz_xpoint_divertor,
-            dz_divertor=dz_divertor,
-            dz_blkt_upper=dz_blkt_upper,
-        )
-
-        # Calculate component internal upper half-height (m)
-        # If a double null machine then symmetric
-        # (n_divertors topology switch resolved here, not in the kernels)
-        if n_divertors == 2:
-            z_top = z_bottom
-        else:
-            z_top = _blkt_internal_upper_height_single_null(
-                z_plasma_xpoint_upper=z_plasma_xpoint_upper,
-                dr_fw_plasma_gap_inboard=dr_fw_plasma_gap_inboard,
-                dr_fw_plasma_gap_outboard=dr_fw_plasma_gap_outboard,
-                dr_fw_inboard=dr_fw_inboard,
-                dr_fw_outboard=dr_fw_outboard,
-            )
-
-        # Average of top and bottom (m)
-        return _blkt_half_height(z_bottom, z_top)
-
-    @staticmethod
-    def calculate_dshaped_blkt_areas(
-        r_shld_inboard_inner: float,
-        dr_shld_inboard: float,
-        dr_blkt_inboard: float,
-        dr_fw_inboard: float,
-        dr_fw_plasma_gap_inboard: float,
-        rminor: float,
-        dr_fw_plasma_gap_outboard: float,
-        dr_fw_outboard: float,
-        dz_blkt_half: float,
-    ) -> tuple[float, float, float]:
-        """Calculate D-shaped blanket surface areas.
-
-        Parameters
-        ----------
-        r_shld_inboard_inner :
-            Inner radius of inboard shield [m].
-        dr_shld_inboard :
-            Thickness of inboard shield [m].
-        dr_blkt_inboard :
-            Thickness of inboard blanket [m].
-        dr_fw_inboard :
-            Thickness of inboard first wall [m].
-        dr_fw_plasma_gap_inboard :
-            Radial gap between inboard first wall and plasma [m].
-        rminor :
-            Minor radius of the plasma [m].
-        dr_fw_plasma_gap_outboard :
-            Radial gap between outboard first wall and plasma [m].
-        dr_fw_outboard :
-            Thickness of outboard first wall [m].
-        dz_blkt_half :
-            Half-height of the blanket [m].
-
-        Returns
-        -------
-        :
-            Tuple containing inboard blanket surface area [m²],
-            outboard blanket surface area [m²],
-            and total blanket surface area [m²].
-        """
-        return _dshaped_blanket_areas(
-            r_shld_inboard_inner,
-            dr_shld_inboard,
-            dr_blkt_inboard,
-            dr_fw_inboard,
-            dr_fw_plasma_gap_inboard,
-            rminor,
-            dr_fw_plasma_gap_outboard,
-            dr_fw_outboard,
-            dz_blkt_half,
-        )
-
-    @staticmethod
-    def calculate_dshaped_blkt_volumes(
-        r_shld_inboard_inner: float,
-        dr_shld_inboard: float,
-        dr_blkt_inboard: float,
-        dr_fw_inboard: float,
-        dr_fw_plasma_gap_inboard: float,
-        rminor: float,
-        dr_fw_plasma_gap_outboard: float,
-        dr_fw_outboard: float,
-        dz_blkt_half: float,
-        dr_blkt_outboard: float,
-        dz_blkt_upper: float,
-    ) -> tuple[float, float, float]:
-        """Calculate D-shaped blanket volumes.
-
-        Parameters
-        ----------
-        r_shld_inboard_inner :
-            Inner radius of inboard shield [m].
-        dr_shld_inboard :
-            Thickness of inboard shield [m].
-        dr_blkt_inboard :
-            Thickness of inboard blanket [m].
-        dr_fw_inboard :
-            Thickness of inboard first wall [m].
-        dr_fw_plasma_gap_inboard :
-            Radial gap between inboard first wall and plasma [m].
-        rminor :
-            Minor radius of the plasma [m].
-        dr_fw_plasma_gap_outboard :
-            Radial gap between outboard first wall and plasma [m].
-        dr_fw_outboard :
-            Thickness of outboard first wall [m].
-        dz_blkt_half :
-            Half-height of the blanket [m].
-        dr_blkt_outboard :
-            Thickness of outboard blanket [m].
-        dz_blkt_upper :
-            Upper vertical thickness of the blanket [m].
-
-        Returns
-        -------
-        tuple[float, float, float]
-            Tuple containing inboard blanket volume [m³], outboard blanket volume [m³],
-            and total blanket volume [m³].
-        """
-        return _dshaped_blanket_volumes(
-            r_shld_inboard_inner,
-            dr_shld_inboard,
-            dr_blkt_inboard,
-            dr_fw_inboard,
-            dr_fw_plasma_gap_inboard,
-            rminor,
-            dr_fw_plasma_gap_outboard,
-            dr_fw_outboard,
-            dz_blkt_half,
-            dr_blkt_outboard,
-            dz_blkt_upper,
-        )
-
-    @staticmethod
-    def calculate_elliptical_blkt_areas(
-        rmajor: float,
-        rminor: float,
-        triang: float,
-        r_shld_inboard_inner: float,
-        dr_shld_inboard: float,
-        dr_blkt_inboard: float,
-        r_shld_outboard_outer: float,
-        dr_shld_outboard: float,
-        dr_blkt_outboard: float,
-        dz_blkt_half: float,
-    ) -> tuple[float, float, float]:
-        """Calculate elliptical blanket surface areas.
-
-        Parameters
-        ----------
-        rmajor :
-            Major radius of the plasma [m].
-        rminor :
-            Minor radius of the plasma [m].
-        triang :
-            Triangularity of the plasma.
-        r_shld_inboard_inner :
-            Inner radius of inboard shield [m].
-        dr_shld_inboard :
-            Thickness of inboard shield [m].
-        dr_blkt_inboard :
-            Thickness of inboard blanket [m].
-        r_shld_outboard_outer :
-            Outer radius of outboard shield [m].
-        dr_shld_outboard :
-            Thickness of outboard shield [m].
-        dr_blkt_outboard :
-            Thickness of outboard blanket [m].
-        dz_blkt_half :
-            Half-height of the blanket [m].
-
-        Returns
-        -------
-        :
-            Tuple containing inboard blanket surface area [m²],
-            outboard blanket surface area [m²],
-            and total blanket surface area [m²].
-        """
-        return _elliptical_blanket_areas(
-            rmajor,
-            rminor,
-            triang,
-            r_shld_inboard_inner,
-            dr_shld_inboard,
-            dr_blkt_inboard,
-            r_shld_outboard_outer,
-            dr_shld_outboard,
-            dr_blkt_outboard,
-            dz_blkt_half,
-        )
-
-    @staticmethod
-    def calculate_elliptical_blkt_volumes(
-        rmajor: float,
-        rminor: float,
-        triang: float,
-        r_shld_inboard_inner: float,
-        dr_shld_inboard: float,
-        dr_blkt_inboard: float,
-        r_shld_outboard_outer: float,
-        dr_shld_outboard: float,
-        dr_blkt_outboard: float,
-        dz_blkt_half: float,
-        dz_blkt_upper: float,
-    ) -> tuple[float, float, float]:
-        """Calculate elliptical blanket volumes.
-
-        Parameters
-        ----------
-        rmajor :
-            Major radius of the plasma [m].
-        rminor :
-            Minor radius of the plasma [m].
-        triang :
-            Triangularity of the plasma.
-        r_shld_inboard_inner :
-            Inner radius of inboard shield [m].
-        dr_shld_inboard :
-            Thickness of inboard shield [m].
-        dr_blkt_inboard :
-            Thickness of inboard blanket [m].
-        r_shld_outboard_outer :
-            Outer radius of outboard shield [m].
-        dr_shld_outboard :
-            Thickness of outboard shield [m].
-        dr_blkt_outboard :
-            Thickness of outboard blanket [m].
-        dz_blkt_half :
-            Half-height of the blanket [m].
-        dz_blkt_upper :
-            Upper vertical thickness of the blanket [m].
-
-        Returns
-        -------
-        tuple[float, float, float]
-            Tuple containing inboard blanket volume [m³], outboard blanket volume [m³],
-            and total blanket volume [m³].
-        """
-        return _elliptical_blanket_volumes(
-            rmajor,
-            rminor,
-            triang,
-            r_shld_inboard_inner,
-            dr_shld_inboard,
-            dr_blkt_inboard,
-            r_shld_outboard_outer,
-            dr_shld_outboard,
-            dr_blkt_outboard,
-            dz_blkt_half,
-            dz_blkt_upper,
-        )
 
     def apply_coverage_factors(self):
         """Apply coverage factors to volumes
@@ -2233,180 +2343,6 @@ class BlanketLibrary(Model):
             dpres_fw_outboard_coolant,
             dpres_blkt_outboard_coolant,
         ]
-
-    @staticmethod
-    def calculate_dshaped_inboard_blkt_segment_poloidal(
-        dz_blkt_half: float, n_blkt_inboard_modules_poloidal: int
-    ) -> float:
-        """Calculate D-shaped inboard blanket module poloidal segment length.
-
-        Parameters
-        ----------
-        dz_blkt_half :
-            Half-height of the blanket module [m].
-        n_blkt_inboard_modules_poloidal :
-            Number of inboard blanket modules in poloidal direction.
-
-        Returns
-        -------
-        :
-            Segment length of inboard blanket module in poloidal direction [m].
-        """
-        return _dshaped_inboard_poloidal_segment_length(
-            dz_blkt_half, n_blkt_inboard_modules_poloidal
-        )
-
-    @staticmethod
-    def calculate_dshaped_outboard_blkt_segment_poloidal(
-        n_blkt_outboard_modules_poloidal: int,
-        dr_fw_plasma_gap_inboard: float,
-        rminor: float,
-        dr_fw_plasma_gap_outboard: float,
-        dz_blkt_half: float,
-        n_divertors: int,
-        f_ster_div_single: float,
-    ) -> float:
-        """Calculate D-shaped outboard blanket module poloidal segment length.
-
-        Parameters
-        ----------
-        n_blkt_outboard_modules_poloidal :
-            Number of outboard blanket modules in poloidal direction.
-        dr_fw_plasma_gap_inboard :
-            Radial gap between inboard first wall and plasma [m].
-        rminor :
-            Minor radius of the plasma [m].
-        dr_fw_plasma_gap_outboard :
-            Radial gap between outboard first wall and plasma [m].
-        dz_blkt_half :
-            Half-height of the blanket module [m].
-        n_divertors :
-            Number of divertors (1 for single null, 2 for double null).
-        f_ster_div_single :
-            Fractional poloidal length of the divertor in single null configuration.
-
-        Returns
-        -------
-        :
-            Segment length of outboard blanket module in poloidal direction [m].
-        """
-        ptor = _dshaped_outboard_poloidal_perimeter(
-            dr_fw_plasma_gap_inboard, rminor, dr_fw_plasma_gap_outboard, dz_blkt_half
-        )
-
-        # Divertor poloidal fraction: double null removes two divertor segments
-        # (n_divertors topology switch resolved here, not in the kernel)
-        # kit hcll version only had the single null option
-        f_divertor_poloidal = n_divertors * f_ster_div_single
-
-        return _poloidal_segment_length(
-            ptor, f_divertor_poloidal, n_blkt_outboard_modules_poloidal
-        )
-
-    @staticmethod
-    def calculate_elliptical_inboard_blkt_segment_poloidal(
-        rmajor: float,
-        rminor: float,
-        triang: float,
-        dr_fw_plasma_gap_inboard: float,
-        dz_blkt_half: float,
-        n_blkt_inboard_modules_poloidal: int,
-        n_divertors: int,
-        f_ster_div_single: float,
-    ) -> float:
-        """Calculate elliptical inboard blanket module poloidal segment length.
-
-        Parameters
-        ----------
-        rmajor :
-            Major radius of the plasma [m].
-        rminor :
-            Minor radius of the plasma [m].
-        triang :
-            Triangularity of the plasma.
-        dr_fw_plasma_gap_inboard :
-            Radial gap between inboard first wall and plasma [m].
-        dz_blkt_half :
-            Half-height of the blanket module [m].
-        n_blkt_inboard_modules_poloidal :
-            Number of inboard blanket modules in poloidal direction.
-        n_divertors :
-            Number of divertors (1 for single null, 2 for double null).
-        f_ster_div_single :
-            Fractional poloidal length of the divertor in single null configuration.
-
-        Returns
-        -------
-        :
-            Segment length of inboard blanket module in poloidal direction [m].
-        """
-        ptor = _elliptical_inboard_poloidal_perimeter(
-            rmajor, rminor, triang, dr_fw_plasma_gap_inboard, dz_blkt_half
-        )
-
-        # Calculate inboard blanket poloidal length and segment,
-        # subtracting divertor length (m)
-        # Assume divertor lies between the two ellipses,
-        # so fraction f_ster_div_single still applies
-        # kit hcll version only had the single null option
-        # (n_divertors topology switch resolved here, not in the kernel)
-        f_divertor_poloidal = n_divertors * f_ster_div_single
-
-        return _poloidal_segment_length(
-            ptor, f_divertor_poloidal, n_blkt_inboard_modules_poloidal
-        )
-
-    @staticmethod
-    def calculate_elliptical_outboard_blkt_segment_poloidal(
-        rmajor: float,
-        rminor: float,
-        triang: float,
-        dz_blkt_half: float,
-        dr_fw_plasma_gap_outboard: float,
-        n_blkt_outboard_modules_poloidal: int,
-        n_divertors: int,
-        f_ster_div_single: float,
-    ) -> float:
-        """Calculate elliptical outboard blanket module poloidal segment length.
-
-        Parameters
-        ----------
-        rmajor :
-            Major radius of the plasma [m].
-        rminor :
-            Minor radius of the plasma [m].
-        triang :
-            Triangularity of the plasma.
-        dz_blkt_half :
-            Half-height of the blanket module [m].
-        dr_fw_plasma_gap_outboard :
-            Radial gap between outboard first wall and plasma [m].
-        n_blkt_outboard_modules_poloidal :
-            Number of outboard blanket modules in poloidal direction.
-        n_divertors :
-            Number of divertors (1 for single null, 2 for double null).
-        f_ster_div_single :
-            Fractional poloidal length of the divertor in single null configuration.
-
-        Returns
-        -------
-        :
-            Segment length of outboard blanket module in poloidal direction [m].
-        """
-        ptor = _elliptical_outboard_poloidal_perimeter(
-            rmajor, rminor, triang, dr_fw_plasma_gap_outboard, dz_blkt_half
-        )
-
-        # kit hcll version only had the single null option
-        # Calculate outboard blanket poloidal length and segment,
-        # subtracting divertor length (m)
-        # (n_divertors topology switch resolved here, not in the kernel)
-        #
-        f_divertor_poloidal = n_divertors * f_ster_div_single
-
-        return _poloidal_segment_length(
-            ptor, f_divertor_poloidal, n_blkt_outboard_modules_poloidal
-        )
 
     def liquid_breeder_properties(self, output: bool = False):
         """Calculates the fluid properties of the
