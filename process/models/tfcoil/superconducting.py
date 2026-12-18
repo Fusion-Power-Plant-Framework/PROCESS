@@ -2678,7 +2678,9 @@ class CICCSuperconductingTFCoil(SuperconductingTFCoil):
                 "superconductors."
             )
 
-        strain = SuperconductingTFCoil._get_tf_superconductor_strain(data)
+        strain = _limit_tf_superconductor_strain(
+            SuperconductingTFCoil._get_tf_superconductor_strain(data), model
+        )
         non_copper_fraction, conductor_fraction = _cicc_conductor_fractions(
             f_a_tf_turn_cable_copper, f_a_tf_turn_cable_space_cooling
         )
@@ -2702,13 +2704,6 @@ class CICCSuperconductingTFCoil(SuperconductingTFCoil):
                 else:
                     bc20m = model.b_crit_zero_field_strain
                     tc0m = model.temp_crit_zero_field_strain
-
-                if abs(strain) > 0.005:
-                    logger.error(
-                        f"TF strain={strain} was outside the region of applicability. "
-                        "Used lower strain."
-                    )
-                    strain = _signed_strain_limit(strain, 0.005)
 
                 critical_surface = (
                     superconductors.western_superconducting_nb3sn
@@ -3752,7 +3747,8 @@ class CROCOSuperconductingTFCoil(SuperconductingTFCoil):
             Non tape superconductors selected
 
         """
-        if SuperconductorModel(i_tf_superconductor).sc_shape != SuperconductorShape.TAPE:
+        model = SuperconductorModel(i_tf_superconductor)
+        if model.sc_shape != SuperconductorShape.TAPE:
             raise ProcessValueError(
                 "Cannot calculate tape superconductor properties for "
                 "non-tape superconductors. Change `i_tf_sc_mat` to a tape "
@@ -3760,9 +3756,11 @@ class CROCOSuperconductingTFCoil(SuperconductingTFCoil):
                 "superconductors."
             )
 
-        strain = self._get_tf_superconductor_strain(self.data)
+        strain = _limit_tf_superconductor_strain(
+            self._get_tf_superconductor_strain(self.data), model
+        )
 
-        match SuperconductorModel(i_tf_superconductor):
+        match model:
             # =================================================================
 
             case SuperconductorModel.CROCO_REBCO:
@@ -3787,14 +3785,6 @@ class CROCOSuperconductingTFCoil(SuperconductingTFCoil):
                     SuperconductorModel.DURHAM_REBCO.temp_crit_zero_field_strain
                 )  # [K]
 
-                # If strain limit achieved, throw a warning and use the lower strain
-                if abs(strain) > 0.7e-2:
-                    logger.error(
-                        f"TF strain={strain} was outside the region of applicability. "
-                        f"Used lower strain."
-                    )
-                    strain = _signed_strain_limit(strain, 0.007)
-
                 j_superconductor_critical, _, _ = superconductors.gl_rebco(
                     temp_conductor=temp_tf_peak,
                     b_conductor=b_tf_inboard_peak,
@@ -3813,14 +3803,6 @@ class CROCOSuperconductingTFCoil(SuperconductingTFCoil):
                 tc0m = (
                     SuperconductorModel.HAZELTON_ZHAI_REBCO.temp_crit_zero_field_strain
                 )  # [K]
-
-                # If strain limit achieved, throw a warning and use the lower strain
-                if abs(strain) > 0.7e-2:
-                    logger.error(
-                        f"TF strain={strain} was outside the region of applicability. "
-                        f"Used lower strain."
-                    )
-                    strain = _signed_strain_limit(strain, 0.007)
 
                 # 'high current density' as per parameterisation described in Wolf,
                 #  and based on Hazelton experimental data and Zhai conceptual model;
@@ -4678,7 +4660,8 @@ class STEPSuperconductingTFCoil(SuperconductingTFCoil):
             If the superconductor model is not a tape superconductor.
 
         """
-        if SuperconductorModel(i_tf_superconductor).sc_shape != SuperconductorShape.TAPE:
+        model = SuperconductorModel(i_tf_superconductor)
+        if model.sc_shape != SuperconductorShape.TAPE:
             raise ProcessValueError(
                 "Cannot calculate tape superconductor properties for "
                 "non-tape superconductors. Change `i_tf_sc_mat` to a tape "
@@ -4686,9 +4669,11 @@ class STEPSuperconductingTFCoil(SuperconductingTFCoil):
                 "superconductors."
             )
 
-        strain = self._get_tf_superconductor_strain(self.data)
+        strain = _limit_tf_superconductor_strain(
+            self._get_tf_superconductor_strain(self.data), model
+        )
 
-        match SuperconductorModel(i_tf_superconductor):
+        match model:
             case SuperconductorModel.CROCO_REBCO:
                 b_c20_max = (
                     SuperconductorModel.CROCO_REBCO.b_crit_zero_field_strain
@@ -4709,14 +4694,6 @@ class STEPSuperconductingTFCoil(SuperconductingTFCoil):
                     SuperconductorModel.DURHAM_REBCO.temp_crit_zero_field_strain
                 )  # [K]
 
-                # If strain limit achieved, throw a warning and use the lower strain
-                if abs(strain) > 0.7e-2:
-                    logger.error(
-                        f"TF strain={strain} was outside the region of applicability. "
-                        f"Used lower strain."
-                    )
-                    strain = _signed_strain_limit(strain, 0.007)
-
                 j_superconductor_critical, _, _ = superconductors.gl_rebco(
                     temp_conductor=temp_tf_peak,
                     b_conductor=b_tf_inboard_peak,
@@ -4733,14 +4710,6 @@ class STEPSuperconductingTFCoil(SuperconductingTFCoil):
                 tc0m = (
                     SuperconductorModel.HAZELTON_ZHAI_REBCO.temp_crit_zero_field_strain
                 )  # [K]
-
-                # If strain limit achieved, throw a warning and use the lower strain
-                if abs(strain) > 0.7e-2:
-                    logger.error(
-                        f"TF strain={strain} was outside the region of applicability. "
-                        f"Used lower strain."
-                    )
-                    strain = _signed_strain_limit(strain, 0.007)
 
                 # 'high current density' as per parameterisation described in Wolf,
                 #  and based on Hazelton experimental data and Zhai conceptual model;
@@ -6812,9 +6781,16 @@ def _turn_area_from_wp_density(
     return c_tf_total / (j_tf_wp * n_tf_coils * n_tf_coil_turns)
 
 
-def _signed_strain_limit(strain: float, limit: float) -> float:
-    """Preserve the sign when applying the selected numerical strain limit."""
-    return np.sign(strain) * limit
+def _limit_tf_superconductor_strain(strain: float, model: SuperconductorModel) -> float:
+    """Apply the model's TF strain limit, preserving its sign."""
+    limit = model.strain_limit
+    if limit is not None and abs(strain) > limit:
+        logger.error(
+            f"TF strain={strain} was outside the region of applicability. "
+            "Used lower strain."
+        )
+        return np.sign(strain) * limit
+    return strain
 
 
 def _non_copper_critical_density(

@@ -86,6 +86,7 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
             return
 
     strain = 0.0
+    strain_limit = model.strain_limit
     if model.uses_strain:
         candidates = []
         for names in (
@@ -101,20 +102,19 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
                 if not np.isfinite(candidate):
                     continue
                 effective_strain = candidate
+                if strain_limit is not None:
+                    effective_strain = np.clip(candidate, -strain_limit, strain_limit)
                 if model in {
                     SuperconductorModel.ITER_NB3SN,
                     SuperconductorModel.USER_DEFINED_NB3SN,
                     SuperconductorModel.WST_NB3SN,
                 }:
-                    effective_strain = np.clip(candidate, -0.005, 0.005)
                     surface = (
                         superconductors.western_superconducting_nb3sn
                         if model == SuperconductorModel.WST_NB3SN
                         else superconductors.itersc
                     )
                 else:
-                    if model == SuperconductorModel.DURHAM_REBCO:
-                        effective_strain = np.clip(candidate, -0.007, 0.007)
                     surface = (
                         superconductors.gl_nbti
                         if model == SuperconductorModel.DURHAM_NBTI
@@ -145,7 +145,6 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
         SuperconductorModel.USER_DEFINED_NB3SN,
         SuperconductorModel.WST_NB3SN,
     }:
-        strain = np.clip(strain, -0.005, 0.005)
         constants = (
             (50.06, 0.00312)
             if model == SuperconductorModel.WST_NB3SN
@@ -154,8 +153,6 @@ def plot_tf_superconductor_state(fig: Figure, mfile: MFile, scan: int) -> None:
         _, b_limit, t_limit = superconductors._bottura_strain_scaling(
             constants[0], 0.0, constants[1], strain, b_c0, t_c0
         )
-    elif model == SuperconductorModel.DURHAM_REBCO:
-        strain = np.clip(strain, -0.007, 0.007)
 
     tape_dimensions = ()
     if model == SuperconductorModel.HAZELTON_ZHAI_REBCO:

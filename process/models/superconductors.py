@@ -92,6 +92,7 @@ class SuperconductorModel(IntEnum):
         SuperconductorShape.CABLE,
         "ITER Nb₃Sn critical surface model",
         True,
+        0.005,
     )
     BI2212 = (
         2,
@@ -101,6 +102,7 @@ class SuperconductorModel(IntEnum):
         SuperconductorShape.CABLE,
         "Bi-2212",
         False,
+        None,
     )
     OLD_LUBELL_NBTI = (
         3,
@@ -110,6 +112,7 @@ class SuperconductorModel(IntEnum):
         SuperconductorShape.CABLE,
         "Old Lubell NbTi",
         False,
+        None,
     )
     USER_DEFINED_NB3SN = (
         4,
@@ -119,6 +122,7 @@ class SuperconductorModel(IntEnum):
         SuperconductorShape.CABLE,
         "User-defined ITER Nb₃Sn",
         True,
+        0.005,
     )
     WST_NB3SN = (
         5,
@@ -128,6 +132,7 @@ class SuperconductorModel(IntEnum):
         SuperconductorShape.CABLE,
         "Western Superconducting Nb₃Sn",
         True,
+        0.005,
     )
     CROCO_REBCO = (
         6,
@@ -137,6 +142,7 @@ class SuperconductorModel(IntEnum):
         SuperconductorShape.TAPE,
         "CROCO REBCO",
         False,
+        None,
     )
     DURHAM_NBTI = (
         7,
@@ -146,6 +152,7 @@ class SuperconductorModel(IntEnum):
         SuperconductorShape.CABLE,
         "Durham Ginzburg-Landau NbTi",
         True,
+        None,
     )
     DURHAM_REBCO = (
         8,
@@ -155,6 +162,7 @@ class SuperconductorModel(IntEnum):
         SuperconductorShape.TAPE,
         "Durham Ginzburg-Landau REBCO",
         True,
+        0.007,
     )
     HAZELTON_ZHAI_REBCO = (
         9,
@@ -164,6 +172,7 @@ class SuperconductorModel(IntEnum):
         SuperconductorShape.TAPE,
         "Hazelton-Zhai REBCO",
         False,
+        0.007,
     )
 
     def __new__(
@@ -175,6 +184,7 @@ class SuperconductorModel(IntEnum):
         shape: SuperconductorShape,
         full_name: str,
         uses_strain: bool,
+        strain_limit: float | None,
     ):
         """Create a new instance of SuperconductorModel."""
         obj = int.__new__(cls, value)
@@ -185,6 +195,7 @@ class SuperconductorModel(IntEnum):
         obj._shape_ = shape
         obj._full_name_ = full_name
         obj._uses_strain_ = uses_strain
+        obj._strain_limit_ = strain_limit
         return obj
 
     @DynamicClassAttribute
@@ -230,6 +241,11 @@ class SuperconductorModel(IntEnum):
     def uses_strain(self):
         """Whether the critical surface uses the superconductor strain input."""
         return self._uses_strain_
+
+    @DynamicClassAttribute
+    def strain_limit(self) -> float | None:
+        """Symmetric strain limit applied by the TF calculation, if any."""
+        return self._strain_limit_
 
 
 def _jcrit_rebco_validity(temp_conductor: float, b_conductor: float) -> bool:
