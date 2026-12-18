@@ -5308,13 +5308,13 @@ def superconpf(
             )
             j_crit_cable = j_crit_cable_frac(j_crit_sc, fcu, fhe)
 
-        case SuperconductorModel.CROCO_REBCO:
+        case SuperconductorModel.REBCO_2G:
             # "REBCO" 2nd generation HTS superconductor in CrCo strand
             b_c20m = (
-                SuperconductorModel.CROCO_REBCO.b_crit_zero_field_strain
+                SuperconductorModel.REBCO_2G.b_crit_zero_field_strain
             )  # [T] critical field at 0 K and 0 strain
             t_c0m = (
-                SuperconductorModel.CROCO_REBCO.temp_crit_zero_field_strain
+                SuperconductorModel.REBCO_2G.temp_crit_zero_field_strain
             )  # [K] critical temperature at 0 T and 0 strain
             j_crit_sc, _, _, _ = superconductors.jcrit_rebco(
                 temp_conductor=temp_pf_peak_field,
@@ -5394,7 +5394,7 @@ def superconpf(
 
     # Temperature margin (already calculated in superconductors.bi2212 for isumat=2)
     # Find temperature at which current density margin = 0
-    if isumat != SuperconductorModel.BI2212 or SuperconductorModel.CROCO_REBCO:
+    if isumat != SuperconductorModel.BI2212 or SuperconductorModel.REBCO_2G:
         if isumat == SuperconductorModel.OLD_LUBELL_NBTI:
             arguments = (
                 isumat,

@@ -78,7 +78,7 @@ def step_sctfcoil(process_models):
 @pytest.mark.parametrize(
     "model",
     [
-        SuperconductorModel.CROCO_REBCO,
+        SuperconductorModel.REBCO_2G,
         SuperconductorModel.DURHAM_REBCO,
         SuperconductorModel.HAZELTON_ZHAI_REBCO,
     ],
@@ -118,7 +118,7 @@ def test_croco_limits_forward_operating_strand_current(croco_sctfcoil, monkeypat
     coil.b_tf_inboard_peak_with_ripple = 10.0
     coil.temp_tf_operating = 20.0
     coil.temp_tf_superconductor_margin_min = 5.0
-    coil.i_tf_sc_mat = SuperconductorModel.CROCO_REBCO
+    coil.i_tf_sc_mat = SuperconductorModel.REBCO_2G
     croco_sctfcoil.data.costs.i_plant_availability = sctf.AvailabilityModel.USER_INPUT
     strand.a_tf_croco_strand = 1.0
 
@@ -2275,7 +2275,7 @@ def test_tf_turn_run_stores_geometry_specific_masses(
     tf.i_tf_sc_mat = (
         SuperconductorModel.ITER_NB3SN
         if model_name == "cicc_sctfcoil"
-        else SuperconductorModel.CROCO_REBCO
+        else SuperconductorModel.REBCO_2G
     )
     tf.a_tf_wp_conductor = 0.1
     tf.f_a_tf_turn_cable_copper = 0.25
@@ -2321,7 +2321,7 @@ def test_croco_run_calculates_turn_area_before_conductor_fractions(
     tf.c_tf_turn = 1.0e5
     tf.a_tf_inboard_total = 30.0
     tf.len_tf_coil = 50.0
-    tf.i_tf_sc_mat = SuperconductorModel.CROCO_REBCO
+    tf.i_tf_sc_mat = SuperconductorModel.REBCO_2G
     sc.a_tf_wp_no_insulation = 0.5
     sc.a_tf_wp_with_insulation = 0.6
 
@@ -2531,7 +2531,7 @@ def test_tf_croco_areas_and_masses(itart, monkeypatch, croco_sctfcoil):
     monkeypatch.setattr(tf, "n_tf_coils", 16)
     monkeypatch.setattr(tf, "a_tf_turn_steel", 1.5e-3)
     monkeypatch.setattr(tf, "a_tf_coil_wp_turn_insulation", 0.05)
-    monkeypatch.setattr(tf, "i_tf_sc_mat", SuperconductorModel.CROCO_REBCO)
+    monkeypatch.setattr(tf, "i_tf_sc_mat", SuperconductorModel.REBCO_2G)
     monkeypatch.setattr(tf, "cplen", 20.0)
     monkeypatch.setattr(sc, "a_tf_wp_with_insulation", 0.7)
     monkeypatch.setattr(sc, "a_tf_wp_no_insulation", 0.64)
@@ -2553,7 +2553,7 @@ def test_tf_croco_areas_and_masses(itart, monkeypatch, croco_sctfcoil):
         * 100
         * 1.0e-5
         * n_strands
-        * SuperconductorModel.CROCO_REBCO.material.density
+        * SuperconductorModel.REBCO_2G.material.density
     )
     exp_cu = (
         coil_length * 100 * (5.0e-5 * n_strands + 2.0e-4) * sctf.constants.DEN_COPPER
@@ -2606,7 +2606,7 @@ def test_step_run_preserves_calculation_order_and_results(
     tf.b_tf_inboard_peak_with_ripple = 10.0
     tf.temp_tf_operating = 20.0
     tf.temp_tf_superconductor_margin_min = 5.0
-    tf.i_tf_sc_mat = SuperconductorModel.CROCO_REBCO
+    tf.i_tf_sc_mat = SuperconductorModel.REBCO_2G
     tf.len_tf_coil = 50.0
     tf.a_tf_inboard_total = 30.0
     tf.a_tf_coil_inboard_case = 2.0
@@ -2794,7 +2794,7 @@ def test_tf_step_areas_and_masses(itart, monkeypatch, step_sctfcoil):
     monkeypatch.setattr(tf, "n_tf_coil_turns", 100)
     monkeypatch.setattr(tf, "n_tf_coils", 16)
     monkeypatch.setattr(tf, "a_tf_coil_wp_turn_insulation", 0.05)
-    monkeypatch.setattr(tf, "i_tf_sc_mat", SuperconductorModel.CROCO_REBCO)
+    monkeypatch.setattr(tf, "i_tf_sc_mat", SuperconductorModel.REBCO_2G)
     monkeypatch.setattr(tf, "cplen", 20.0)
     monkeypatch.setattr(sc, "a_tf_wp_with_insulation", 0.7)
     monkeypatch.setattr(sc, "a_tf_wp_no_insulation", 0.64)
@@ -2819,7 +2819,7 @@ def test_tf_step_areas_and_masses(itart, monkeypatch, step_sctfcoil):
         * 1.0e-6
         * 4.0e-3
         * 50
-        * SuperconductorModel.CROCO_REBCO.material.density
+        * SuperconductorModel.REBCO_2G.material.density
     )
     exp_cu = (
         coil_length * 100 * (0.01 + 2.0e-5 * 4.0e-3 * 50) * sctf.constants.DEN_COPPER

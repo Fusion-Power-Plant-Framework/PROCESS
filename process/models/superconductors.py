@@ -124,13 +124,13 @@ class SuperconductorModel(IntEnum):
         SuperconductorShape.CABLE,
         "Western Superconducting Nb₃Sn",
     )
-    CROCO_REBCO = (
+    REBCO_2G = (
         6,
         SuperconductorMaterial.REBCO,
         132.5,  # [T]
         90.0,  # [K]
         SuperconductorShape.TAPE,
-        "CROCO REBCO",
+        "Legacy 2G REBCO",
     )
     DURHAM_NBTI = (
         7,

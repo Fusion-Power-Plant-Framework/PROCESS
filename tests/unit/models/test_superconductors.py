@@ -146,8 +146,8 @@ def test_jcrit_rebco():
     jcrit_rebco, validity, _, _ = superconductors.jcrit_rebco(
         temp_conductor=4.75,
         b_conductor=7.0,
-        temp_c0_max=SuperconductorModel.CROCO_REBCO.temp_crit_zero_field_strain,
-        b_c20_max=SuperconductorModel.CROCO_REBCO.b_crit_zero_field_strain,
+        temp_c0_max=SuperconductorModel.REBCO_2G.temp_crit_zero_field_strain,
+        b_c20_max=SuperconductorModel.REBCO_2G.b_crit_zero_field_strain,
     )
 
     assert jcrit_rebco == pytest.approx(55870234414.171684)
