@@ -2,12 +2,13 @@
 
 import logging
 
-import numba
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 logger = logging.getLogger(__name__)
 
 
+@jax.jit
 def eurofer97_thermal_conductivity(temp: float, fw_th_conductivity: float) -> float:
     """Calculates the thermal conductivity of the first wall material (Eurofer97).
 
@@ -46,12 +47,12 @@ def eurofer97_thermal_conductivity(temp: float, fw_th_conductivity: float) -> fl
     )
 
 
-@numba.njit(cache=True)
+@jax.jit
 def calculate_tresca_stress(
-    stress_x: float | np.ndarray,
-    stress_y: float | np.ndarray,
-    stress_z: float | np.ndarray,
-) -> float | np.ndarray:
+    stress_x: float | jnp.ndarray,
+    stress_y: float | jnp.ndarray,
+    stress_z: float | jnp.ndarray,
+) -> float | jnp.ndarray:
     """Calculates the Tresca (maximum shear stress) criterion from three principal
     stress components.
 
@@ -70,21 +71,21 @@ def calculate_tresca_stress(
         Tresca stress (maximum shear stress criterion) in Pa, defined as the
         maximum of |stress_x - stress_y|, |stress_y - stress_z|, |stress_x - stress_z|.
     """
-    return np.maximum(
-        np.maximum(np.abs(stress_x - stress_y), np.abs(stress_y - stress_z)),
-        np.abs(stress_x - stress_z),
+    return jnp.maximum(
+        jnp.maximum(jnp.abs(stress_x - stress_y), jnp.abs(stress_y - stress_z)),
+        jnp.abs(stress_x - stress_z),
     )
 
 
-@numba.njit(cache=True)
+@jax.jit
 def calculate_von_mises_stress(
-    stress_x: float | np.ndarray,
-    stress_y: float | np.ndarray,
-    stress_z: float | np.ndarray,
-    stress_shear_xy: float | np.ndarray,
-    stress_shear_yz: float | np.ndarray,
-    stress_shear_zx: float | np.ndarray,
-) -> float | np.ndarray:
+    stress_x: float | jnp.ndarray,
+    stress_y: float | jnp.ndarray,
+    stress_z: float | jnp.ndarray,
+    stress_shear_xy: float | jnp.ndarray,
+    stress_shear_yz: float | jnp.ndarray,
+    stress_shear_zx: float | jnp.ndarray,
+) -> float | jnp.ndarray:
     """Calculates the von Mises stress criterion from three principal stress components.
 
     Parameters
@@ -112,7 +113,7 @@ def calculate_von_mises_stress(
     ----------
     [1] https://en.wikipedia.org/wiki/Von_Mises_yield_criterion
     """
-    return np.sqrt(
+    return jnp.sqrt(
         0.5
         * (
             (stress_x - stress_y) ** 2
