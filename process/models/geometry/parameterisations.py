@@ -5,9 +5,11 @@ components
 
 from dataclasses import dataclass
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 
+@jax.tree_util.register_dataclass
 @dataclass
 class RectangleGeometry:
     """Holds data for rectangular geometries"""
@@ -22,6 +24,7 @@ class RectangleGeometry:
     """rectangle height"""
 
 
+@jax.tree_util.register_dataclass
 @dataclass
 class ArbitraryGeometry:
     """Holds radial and vertical coordinates for arbitrary reactor component shapes
@@ -30,7 +33,7 @@ class ArbitraryGeometry:
     would be represented by ArbitraryGeometry(rs=[0,1,0], zs=[0,0,1])
     """
 
-    rs: np.ndarray
+    rs: jnp.ndarray
     """outboard and inboard radial coordinates"""
-    zs: np.ndarray
+    zs: jnp.ndarray
     """outboard and inboard vertical coordinates"""

@@ -2,7 +2,8 @@
 Calculate radial and vertical coordinates for the geometry of the shield
 """
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.models.geometry.parameterisations import ArbitraryGeometry
 from process.models.geometry.utils import (
@@ -12,9 +13,10 @@ from process.models.geometry.utils import (
 )
 
 
+@jax.jit
 def _shield_section_vertices(
     dz: float, radx: float, rminx: float, triang: float
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Radial and vertical vertices of one shield side
 
     Computes the elongation scale of one radial side of the shield from its
@@ -44,16 +46,17 @@ def _shield_section_vertices(
     return dh_vertices(radx, rminx, triang, kapx)
 
 
+@jax.jit
 def _shield_single_null_geometry(
-    rs_lower_inboard: np.ndarray,
-    zs_lower_inboard: np.ndarray,
-    rs_lower_outboard: np.ndarray,
-    zs_lower_outboard: np.ndarray,
-    rs_upper_outboard: np.ndarray,
-    zs_upper_outboard: np.ndarray,
-    rs_upper_inboard: np.ndarray,
-    zs_upper_inboard: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
+    rs_lower_inboard: jnp.ndarray,
+    zs_lower_inboard: jnp.ndarray,
+    rs_lower_outboard: jnp.ndarray,
+    zs_lower_outboard: jnp.ndarray,
+    rs_upper_outboard: jnp.ndarray,
+    zs_upper_outboard: jnp.ndarray,
+    rs_upper_inboard: jnp.ndarray,
+    zs_upper_inboard: jnp.ndarray,
+) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Concatenated single-null shield outline
 
     Joins the four single-null shield sections, lower inboard, reversed lower
@@ -84,12 +87,13 @@ def _shield_single_null_geometry(
     )
 
 
+@jax.jit
 def _shield_double_null_geometry(
-    rs_lower_outboard: np.ndarray,
-    zs_lower_outboard: np.ndarray,
-    rs_lower_inboard: np.ndarray,
-    zs_lower_inboard: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
+    rs_lower_outboard: jnp.ndarray,
+    zs_lower_outboard: jnp.ndarray,
+    rs_lower_inboard: jnp.ndarray,
+    zs_lower_inboard: jnp.ndarray,
+) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Concatenated double-null shield outline
 
     Mirrors the lower double-null shield sections across the midplane to form
@@ -116,6 +120,7 @@ def _shield_double_null_geometry(
     )
 
 
+@jax.jit
 def shield_geometry_single_null(
     cumulative_upper: dict,
     radx_far: float,
@@ -184,6 +189,7 @@ def shield_geometry_single_null(
     return ArbitraryGeometry(rs=rs, zs=zs)
 
 
+@jax.jit
 def shield_geometry_lower(
     cumulative_lower: dict,
     radx_far: float,
@@ -191,7 +197,7 @@ def shield_geometry_lower(
     radx_near: float,
     rminx_near: float,
     triang: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
     """Calculates radial and vertical distances for the geometry of section of shield
     below the midplane
 
@@ -213,10 +219,13 @@ def shield_geometry_lower(
     Returns
     -------
     :
-        Tuple containing the R coordinates for the outboard,
+        R coordinates for the outboard,
+    :
         Z coordinates for the outboard,
+    :
         R coordinates for the inboard,
-        Z coordinates for the inboard of the shield geometry below the midplane.
+    :
+        Z coordinates for the inboard.
     """
     # Side furthest from plasma
     rs_lower_outboard, zs_lower_outboard = _shield_section_vertices(
@@ -231,6 +240,7 @@ def shield_geometry_lower(
     return rs_lower_outboard, zs_lower_outboard, rs_lower_inboard, zs_lower_inboard
 
 
+@jax.jit
 def shield_geometry_double_null(
     cumulative_lower: dict,
     radx_far: float,
