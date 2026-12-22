@@ -8,10 +8,10 @@ import logging
 from dataclasses import dataclass
 from enum import IntEnum, unique
 from types import DynamicClassAttribute
-from typing import TYPE_CHECKING, NamedTuple, TypeVar
+from typing import TYPE_CHECKING
 
-import numba
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.core import constants
 from process.core import process_output as po
@@ -91,6 +91,7 @@ class TFPlasmaCaseType(IntEnum):
         return self._description_
 
 
+@jax.tree_util.register_dataclass
 @dataclass
 class TFGlobalGeometry:
     """
@@ -120,26 +121,31 @@ class TFGlobalGeometry:
     """Minimum thickness of the sidewall case [m]."""
 
 
-class RTZPoint(NamedTuple):
+@jax.tree_util.register_dataclass
+@dataclass
+class RTZPoint:
     """A generic container for data that has radial, toroidal and z components"""
 
-    r: numba.float64[:]
+    r: jnp.ndarray
     """Radial component [m]"""
-    t: numba.float64[:]
+    t: jnp.ndarray
     """Toroidal component [m]"""
-    z: numba.float64[:]
+    z: jnp.ndarray
     """Vertical component [m]"""
 
 
-class YoungsModulusComponents(NamedTuple):
+@jax.tree_util.register_dataclass
+@dataclass
+class YoungsModulusComponents:
     """Components of Young's modulus"""
 
-    axial: float | numba.float64[:]
+    axial: float | jnp.ndarray
     """Axial component of Young's modulus [Pa]"""
-    trans: float | numba.float64[:]
+    trans: float | jnp.ndarray
     """Transverse component of Young's modulus [Pa]"""
 
 
+@jax.tree_util.register_dataclass
 @dataclass
 class TFStressResults:
     """Stress results for tf coils"""
@@ -168,20 +174,6 @@ class TFStressResults:
     casestr: float
     insstrain: float
     sig_tf_wp_av_z: float
-
-
-wrapperT = TypeVar("wrapperT")
-
-
-def _wrap_output(wrapper: wrapperT):
-
-    def _wrap(func):
-        def wrapped(*args, **kwargs) -> wrapperT:
-            return wrapper(*func(*args, **kwargs))
-
-        return wrapped
-
-    return _wrap
 
 
 class TFCoil(Model):
@@ -251,7 +243,7 @@ class TFCoil(Model):
             self.data.tfcoil.c_tf_total,
             self.data.superconducting_tfcoil.c_tf_coil,
             self.data.tfcoil.j_tf_coil_full_area,
-        ) = _tf_current(
+        ) = tf_current(
             n_tf_coils=self.data.tfcoil.n_tf_coils,
             b_plasma_toroidal_on_axis=self.data.physics.b_plasma_toroidal_on_axis,
             rmajor=self.data.physics.rmajor,
@@ -567,48 +559,6 @@ class TFCoil(Model):
         )
 
     @staticmethod
-    def tf_current(
-        n_tf_coils: int,
-        b_plasma_toroidal_on_axis: float,
-        rmajor: float,
-        r_b_tf_inboard_peak: float,
-        a_tf_inboard_total: float,
-    ) -> tuple[float, float, float, float]:
-        """Calculate the maximum B field and the corresponding TF current.
-
-        Parameters
-        ----------
-        n_tf_coils :
-            Number of TF coils.
-        b_plasma_toroidal_on_axis :
-            Toroidal magnetic field at the plasma center [T].
-        rmajor :
-            Major radius of the plasma [m].
-        r_b_tf_inboard_peak :
-            Radius at which the peak inboard B field occurs [m].
-        a_tf_inboard_total :
-            Cross-sectional area of the inboard leg of the TF coil [m²].
-
-        Returns
-        -------
-        tuple[float, float, float, float]
-            A tuple containing:
-            - **b_tf_inboard_peak_symmetric** (*float*): Maximum B field on the
-              magnet [T].
-            - **c_tf_total** (*float*): Total current in TF coils [A].
-            - **c_tf_coil** (*float*): Current per TF coil [A].
-            - **j_tf_coil_full_area** (*float*):
-                 Global inboard leg average current density in TF coils [A/m²].
-        """
-        return _tf_current(
-            n_tf_coils,
-            b_plasma_toroidal_on_axis,
-            rmajor,
-            r_b_tf_inboard_peak,
-            a_tf_inboard_total,
-        )
-
-    @staticmethod
     def tf_coil_shape_inner(
         i_tf_shape: int,
         itart: int,
@@ -624,7 +574,7 @@ class TFCoil(Model):
         dr_tf_outboard: float,
         r_tf_outboard_mid: float,
         r_tf_inboard_mid: float,
-    ) -> tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    ) -> tuple[float, jnp.ndarray, jnp.ndarray, jnp.ndarray, jnp.ndarray]:
         """Calculate the shape of the inside of the TF coil.
 
         This method approximates the TF coil by a straight inboard section and four
@@ -664,18 +614,21 @@ class TFCoil(Model):
 
         Returns
         -------
-        tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]
-            len_tf_coil (float): Total length of the TF coil.
-            - tfa (np.ndarray): Arc segment lengths in R.
-            - tfb (np.ndarray): Arc segment lengths in Z.
-            - r_tf_arc (np.ndarray): R coordinates of arc points.
-            - z_tf_arc (np.ndarray): Z coordinates of arc points.
+        len_tf_coil:
+            Total length of the TF coil.
+        tfa:
+            Arc segment lengths in R.
+        tfb:
+            Arc segment lengths in Z.
+        r_tf_arc:
+            R coordinates of arc points.
+        z_tf_arc:
+            Z coordinates of arc points.
         """
         len_tf_coil = 0.0
-        r_tf_arc = np.zeros(5)
-        z_tf_arc = np.zeros(5)
-        tfa = np.zeros(4)
-        tfb = np.zeros(4)
+        z_tf_arc = jnp.zeros(5)
+        tfa = jnp.zeros(4)
+        tfb = jnp.zeros(4)
 
         match TFCoilShapeModel(i_tf_shape):
             case TFCoilShapeModel.D_SHAPE if itart == 0:
@@ -698,7 +651,7 @@ class TFCoil(Model):
                     tfa[ii], tfb[ii], aa, bb = _arc_axes(
                         r_tf_arc, z_tf_arc, ii, dr_tf_inboard
                     )
-                    len_tf_coil = _add_quarter_arc(len_tf_coil, _circumference(aa, bb))
+                    len_tf_coil = _add_quarter_arc(len_tf_coil, circumference(aa, bb))
 
             case TFCoilShapeModel.D_SHAPE if itart == 1:
                 # Centrepost with D-shaped
@@ -714,16 +667,16 @@ class TFCoil(Model):
                     tfa[ii], tfb[ii], aa, bb = _arc_axes(
                         r_tf_arc, z_tf_arc, ii, dr_tf_outboard
                     )
-                    len_tf_coil = _add_quarter_arc(len_tf_coil, _circumference(aa, bb))
+                    len_tf_coil = _add_quarter_arc(len_tf_coil, circumference(aa, bb))
 
             case TFCoilShapeModel.PICTURE_FRAME:
                 # Picture frame coil
                 match itart:
                     case 0:
-                        r_tf_arc[0] = r_tf_inboard_out
+                        r_inner = r_tf_inboard_out
                     case 1:
-                        r_tf_arc[0] = r_cp_top
-                r_tf_arc = _picture_frame_radial_arc(r_tf_arc[0], r_tf_outboard_in)
+                        r_inner = r_cp_top
+                r_tf_arc = _picture_frame_radial_arc(r_inner, r_tf_outboard_in)
                 z_tf_arc = _flat_top_vertical_arc(
                     z_tf_top, dr_tf_inboard, z_tf_inside_half
                 )
@@ -742,48 +695,6 @@ class TFCoil(Model):
                         )
 
         return len_tf_coil, tfa, tfb, r_tf_arc, z_tf_arc
-
-    @staticmethod
-    def tf_stored_magnetic_energy(
-        ind_tf_coil: float, c_tf_total: float, n_tf_coils: int
-    ) -> tuple[float, float, float]:
-        """Calculates the stored magnetic energy in a single TF coil.
-
-        Parameters
-        ----------
-        ind_tf_coil :
-            Self-inductance of the TF coil [H].
-        c_tf_total :
-            Current in all TF coils [A].
-        n_tf_coils :
-            Number of TF coils.
-
-        Returns
-        -------
-        tuple[float, float, float]
-            Tuple containing:
-            - e_tf_magnetic_stored_total (float): Total stored magnetic energy in all
-              TF coils [J].
-            - e_tf_magnetic_stored_total_gj (float): Total stored magnetic energy in
-              all TF coils [GJ].
-            - e_tf_coil_magnetic_stored (float): Stored magnetic energy in a single
-              TF coil [J].
-
-        Notes
-        -----
-        - The stored magnetic energy in an inductor is given by:
-          E = (1/2) * L * I² where E is the energy [J], L is the inductance [H],
-          and I is the current [A].
-
-        - Total energy is for all coils; per-coil energy is divided by n_tf_coils.
-
-        References
-        ----------
-        [1] http://hyperphysics.phy-astr.gsu.edu/hbase/electric/indeng.html
-
-        [2] https://en.wikipedia.org/wiki/Inductance#Self-inductance_and_magnetic_energy
-        """
-        return _tf_stored_magnetic_energy(ind_tf_coil, c_tf_total, n_tf_coils)
 
     def output_general_tf_info(self) -> None:
         """Writes generic TF coil parameters used by all types of TF coils to
@@ -1335,28 +1246,6 @@ class TFCoil(Model):
         )
         po.oblnkl(self.outfile)
 
-    @staticmethod
-    def circumference(aaa, bbb):
-        """Calculate ellipse arc circumference using Ramanujan approximation (m)
-        See https://www.johndcook.com/blog/2013/05/05/ramanujan-circumference-ellipse/
-        for a discussion of the precision of the formula
-
-        An ellipse has the following formula: (x/a)² + (y/b)² = 1
-
-        Parameters
-        ----------
-        aaa :
-            The value of a in the formula of the ellipse.
-        bbb :
-            The value of b in the formula of the ellipse.
-
-        Returns
-        -------
-        float
-            An approximation of the circumference of the ellipse.
-        """
-        return _circumference(aaa, bbb)
-
     def cntrpst(self, output: bool = False):
         """Evaluates the properties of a TART centrepost
 
@@ -1412,11 +1301,8 @@ class TFCoil(Model):
         )
 
         # Temperature calculations
-        # -------------------------
         # Temperature rise in coolant (inlet to outlet)
-        # **********************************************
         # Water coollant
-        # --------------
         match TFConductorModel(self.data.tfcoil.i_tf_sup):
             case TFConductorModel.WATER_COOLED_COPPER:
                 # Water coolant physical properties
@@ -1437,13 +1323,11 @@ class TFCoil(Model):
 
                 # Constant coolant velocity
                 vcool_max = self.data.tfcoil.vel_cp_coolant_midplane
-                # --------------
 
             # Helium coolant
-            # --------------
             case TFConductorModel.HELIUM_COOLED_ALUMINIUM:
                 # Inlet coolant density [kg/m3]
-                coolant_density = self.he_density(self.data.tfcoil.temp_cp_coolant_inlet)
+                coolant_density = he_density(self.data.tfcoil.temp_cp_coolant_inlet)
 
                 # Mass flow rate [kg/s]
                 cool_mass_flow = _coolant_mass_flow(
@@ -1456,7 +1340,7 @@ class TFCoil(Model):
                 tcool_calc = copy.copy(self.data.tfcoil.temp_cp_coolant_inlet)  # K
                 for _i in range(n_tcool_it):
                     # Thermal capacity Cp
-                    coolant_cp = self.he_cp(tcool_calc)
+                    coolant_cp = he_cp(tcool_calc)
 
                     # Temperature infinitesimal increase
                     tcool_calc += _coolant_heat_increment(
@@ -1464,7 +1348,7 @@ class TFCoil(Model):
                     )
 
                 # Outlet coolant density (minimal coolant density value)
-                coolant_density = self.he_density(tcool_calc)
+                coolant_density = he_density(tcool_calc)
 
                 # Maxium coolant velocity
                 vcool_max = _coolant_exit_speed(cool_mass_flow, acool, coolant_density)
@@ -1475,16 +1359,13 @@ class TFCoil(Model):
                 )
             case _:
                 raise ProcessValueError("Unknown TF conductor model")
-        # --------------
 
         # Average coolant temperature
         tcool_av = _average_coolant_temp(
             self.data.tfcoil.temp_cp_coolant_inlet, self.data.tfcoil.dtemp_cp_coolant
         )
-        # **********************************************
 
         # Film temperature rise
-        # *********************
         # Rem : The helium cooling properties are calculated using the outlet ones
         # this is not an exact approximation for average temperature rise
 
@@ -1515,12 +1396,10 @@ class TFCoil(Model):
             lcool,
             tcool_av,
         )
-        # *********************
 
         # Temperature rise in conductor
         # ------------------------------
         # Conductor thermal conductivity
-        # ******
         # Copper conductor
         match TFConductorModel(self.data.tfcoil.i_tf_sup):
             case TFConductorModel.WATER_COOLED_COPPER:
@@ -1529,7 +1408,6 @@ class TFCoil(Model):
                 conductor_th_cond = self.al_th_cond(tcool_film)
             case _:
                 raise ProcessValueError("Unknown TF conductor model")
-        # ******
 
         # Average temperature rise : To be changed with Garry Voss' better documented
         # formula ?
@@ -1610,116 +1488,140 @@ class TFCoil(Model):
 
         # Output section
         if output:
-            po.oheadr(self.outfile, "Centrepost Coolant Parameters")
-            po.ovarre(
-                self.outfile,
-                "Centrepost coolant fraction",
-                "(fcoolcp)",
-                self.data.tfcoil.fcoolcp,
-            )
-            po.ovarre(
-                self.outfile, "Average coolant channel diameter (m)", "(dcool)", dcool
-            )
-            po.ovarre(self.outfile, "Coolant channel length (m)", "(lcool)", lcool)
-            po.ovarre(
-                self.outfile,
-                "Inlet coolant flow speed (m/s)",
-                "(vel_cp_coolant_midplane)",
-                self.data.tfcoil.vel_cp_coolant_midplane,
-            )
-            po.ovarre(
-                self.outfile, "Outlet coolant flow speed (m/s)", "(vcool_max)", vcool_max
-            )
-            po.ovarre(
-                self.outfile,
-                "Coolant mass flow rate (kg/s)",
-                "(cool_mass_flow)",
+            self.cntrpost_output(
+                dcool,
+                lcool,
+                vcool_max,
                 cool_mass_flow,
-            )
-            po.ovarre(
-                self.outfile,
-                "Number of coolant tubes",
-                "(n_cp_coolant_channels_total)",
-                self.data.tfcoil.n_cp_coolant_channels_total,
-            )
-            po.ovarre(self.outfile, "Reynolds number", "(reyn)", reyn)
-            po.ovarre(self.outfile, "Prandtl number", "(prndtl)", prndtl)
-            po.ovarre(self.outfile, "Nusselt number", "(nuselt)", nuselt)
-
-            po.osubhd(self.outfile, "Resistive Heating :")
-            po.ovarre(
-                self.outfile,
-                "Average conductor resistivity (ohm.m)",
-                "(rho_cp)",
-                self.data.tfcoil.rho_cp,
-            )
-            po.ovarre(
-                self.outfile,
-                "Resistive heating (MW)",
-                "(p_cp_resistive/1.0e6)",
-                _power_in_megawatts(self.data.tfcoil.p_cp_resistive),
-            )
-            po.ovarre(
-                self.outfile,
-                "Nuclear heating (MW)",
-                "(pnuc_cp_tf)",
-                self.data.fwbs.pnuc_cp_tf,
-            )
-            po.ovarre(
-                self.outfile,
-                "Total heating (MW)",
-                "(ptot/1.0e6)",
-                _power_in_megawatts(ptot),
-            )
-
-            po.osubhd(self.outfile, "Temperatures :")
-            po.ovarre(
-                self.outfile,
-                "Input coolant temperature (K)",
-                "(self.data.tfcoil.temp_cp_coolant_inlet)",
-                self.data.tfcoil.temp_cp_coolant_inlet,
-            )
-            po.ovarre(
-                self.outfile,
-                "Input-output coolant temperature rise (K)",
-                "(dtemp_cp_coolant)",
-                self.data.tfcoil.dtemp_cp_coolant,
-            )
-            po.ovarre(self.outfile, "Film temperature rise (K)", "(dtfilmav)", dtfilmav)
-            po.ovarre(
-                self.outfile,
-                "Average temp gradient in conductor (K/m)",
-                "(dtcncpav)",
+                reyn,
+                prndtl,
+                nuselt,
+                ptot,
+                dtfilmav,
+                dpres,
+                presin,
                 dtcncpav,
             )
-            po.ovarre(
-                self.outfile,
-                "Average centrepost temperature (K)",
-                "(tcpav2)",
-                self.data.tfcoil.tcpav2,
-            )
-            po.ovarre(
-                self.outfile,
-                "Peak centrepost temperature (K)",
-                "(temp_cp_peak)",
-                self.data.tfcoil.temp_cp_peak,
-            )
 
-            po.osubhd(self.outfile, "Pump Power :")
-            po.ovarre(self.outfile, "Coolant pressure drop (Pa)", "(dpres)", dpres)
-            if (
-                self.data.tfcoil.i_tf_sup == TFConductorModel.WATER_COOLED_COPPER
-            ):  # Saturation pressure calculated with Water data .
-                po.ovarre(
-                    self.outfile, "Coolant inlet pressure (Pa)", "(presin)", presin
-                )
+    def cntrpost_output(
+        self,
+        dcool,
+        lcool,
+        vcool_max,
+        cool_mass_flow,
+        reyn,
+        prndtl,
+        nuselt,
+        ptot,
+        dtfilmav,
+        dpres,
+        presin,
+        dtcncpav,
+    ):
+        """Centrepost output"""
+        po.oheadr(self.outfile, "Centrepost Coolant Parameters")
+        po.ovarre(
+            self.outfile,
+            "Centrepost coolant fraction",
+            "(fcoolcp)",
+            self.data.tfcoil.fcoolcp,
+        )
+        po.ovarre(self.outfile, "Average coolant channel diameter (m)", "(dcool)", dcool)
+        po.ovarre(self.outfile, "Coolant channel length (m)", "(lcool)", lcool)
+        po.ovarre(
+            self.outfile,
+            "Inlet coolant flow speed (m/s)",
+            "(vel_cp_coolant_midplane)",
+            self.data.tfcoil.vel_cp_coolant_midplane,
+        )
+        po.ovarre(
+            self.outfile, "Outlet coolant flow speed (m/s)", "(vcool_max)", vcool_max
+        )
+        po.ovarre(
+            self.outfile,
+            "Coolant mass flow rate (kg/s)",
+            "(cool_mass_flow)",
+            cool_mass_flow,
+        )
+        po.ovarre(
+            self.outfile,
+            "Number of coolant tubes",
+            "(n_cp_coolant_channels_total)",
+            self.data.tfcoil.n_cp_coolant_channels_total,
+        )
+        po.ovarre(self.outfile, "Reynolds number", "(reyn)", reyn)
+        po.ovarre(self.outfile, "Prandtl number", "(prndtl)", prndtl)
+        po.ovarre(self.outfile, "Nusselt number", "(nuselt)", nuselt)
 
-            po.ovarre(
-                self.outfile,
-                "Pump power (W)",
-                "(p_cp_coolant_pump_elec)",
-                self.data.tfcoil.p_cp_coolant_pump_elec,
-            )
+        po.osubhd(self.outfile, "Resistive Heating :")
+        po.ovarre(
+            self.outfile,
+            "Average conductor resistivity (ohm.m)",
+            "(rho_cp)",
+            self.data.tfcoil.rho_cp,
+        )
+        po.ovarre(
+            self.outfile,
+            "Resistive heating (MW)",
+            "(p_cp_resistive/1.0e6)",
+            _power_in_megawatts(self.data.tfcoil.p_cp_resistive),
+        )
+        po.ovarre(
+            self.outfile,
+            "Nuclear heating (MW)",
+            "(pnuc_cp_tf)",
+            self.data.fwbs.pnuc_cp_tf,
+        )
+        po.ovarre(
+            self.outfile, "Total heating (MW)", "(ptot/1.0e6)", _power_in_megawatts(ptot)
+        )
+
+        po.osubhd(self.outfile, "Temperatures :")
+        po.ovarre(
+            self.outfile,
+            "Input coolant temperature (K)",
+            "(self.data.tfcoil.temp_cp_coolant_inlet)",
+            self.data.tfcoil.temp_cp_coolant_inlet,
+        )
+        po.ovarre(
+            self.outfile,
+            "Input-output coolant temperature rise (K)",
+            "(dtemp_cp_coolant)",
+            self.data.tfcoil.dtemp_cp_coolant,
+        )
+        po.ovarre(self.outfile, "Film temperature rise (K)", "(dtfilmav)", dtfilmav)
+        po.ovarre(
+            self.outfile,
+            "Average temp gradient in conductor (K/m)",
+            "(dtcncpav)",
+            dtcncpav,
+        )
+        po.ovarre(
+            self.outfile,
+            "Average centrepost temperature (K)",
+            "(tcpav2)",
+            self.data.tfcoil.tcpav2,
+        )
+        po.ovarre(
+            self.outfile,
+            "Peak centrepost temperature (K)",
+            "(temp_cp_peak)",
+            self.data.tfcoil.temp_cp_peak,
+        )
+
+        po.osubhd(self.outfile, "Pump Power :")
+        po.ovarre(self.outfile, "Coolant pressure drop (Pa)", "(dpres)", dpres)
+        if (
+            self.data.tfcoil.i_tf_sup == TFConductorModel.WATER_COOLED_COPPER
+        ):  # Saturation pressure calculated with Water data .
+            po.ovarre(self.outfile, "Coolant inlet pressure (Pa)", "(presin)", presin)
+
+        po.ovarre(
+            self.outfile,
+            "Pump power (W)",
+            "(p_cp_coolant_pump_elec)",
+            self.data.tfcoil.p_cp_coolant_pump_elec,
+        )
 
     @staticmethod
     def tf_field_and_force(
@@ -1781,13 +1683,16 @@ class TFCoil(Model):
 
         Returns
         -------
-        tuple[float, float, float, float]
-            Tuple containing:
-            - cforce (float): Centering force per TF coil [N/m]
-            - vforce (float): Inboard vertical tension [N]
-            - vforce_outboard (float): Outboard vertical tension [N]
-            - vforce_inboard_tot (float): Total inboard vertical force [N]
-            - f_vforce_inboard (float): Inboard vertical tension fraction
+        cforce :
+            Centering force per TF coil [N/m]
+        vforce :
+            Inboard vertical tension [N]
+        vforce_outboard :
+            Outboard vertical tension [N]
+        vforce_inboard_tot :
+            Total inboard vertical force [N]
+        f_vforce_inboard :
+            Inboard vertical tension fraction
         """
         # Outer/inner WP radius removing the ground insulation layer and the
         # insertion gap [m]
@@ -1842,59 +1747,6 @@ class TFCoil(Model):
         vforce_inboard_tot = _all_coils_vertical_force(vforce, n_tf_coils)
 
         return cforce, vforce, vforce_outboard, vforce_inboard_tot, f_vforce_inboard
-
-    @staticmethod
-    def he_density(temp: float) -> float:
-        """
-        Subroutine calculating temperature dependent helium density at 100 bar
-        from fit using the following data, valid in [4-50] K
-        Ref : R.D. McCarty, Adv. Cryo. Eng., 1990, 35, 1465-1475.
-
-        Parameters
-        ----------
-        temp :
-            Helium temperature [K].
-
-        Returns
-        -------
-        type
-            density: Heliyn density [kg/m3].
-        """
-        # Fit range validation
-        if temp < 4.0 or temp > 50.0:
-            logger.error(
-                "Helium temperature out of helium property fiting range [4-50] K. %s",
-                temp,
-            )
-
-        return _he_density(temp)
-
-    @staticmethod
-    def he_cp(temp: float) -> float:
-        """
-        Subroutine calculating temperature dependent thermal capacity at
-        constant pressures at 100 Bar from fit using the following data
-        valid in [4-50] K
-        Ref : R.D. McCarty, Adv. Cryo. Eng., 1990, 35, 1465-1475.
-
-        Parameters
-        ----------
-        temp :
-            Helium temperature [K].
-
-        Returns
-        -------
-        :
-            Themal capacity at constant pressure [K/[kg.K]].
-        """
-        # Fit range validation
-        if temp < 4.0 or temp > 50.0:
-            logger.error(
-                "Helium temperature out of helium property fiting range [4-50] K. %s",
-                temp,
-            )
-
-        return _he_cp(temp)
 
     @staticmethod
     def he_visco(temp: float) -> float:
@@ -1976,8 +1828,8 @@ class TFCoil(Model):
     @staticmethod
     def tf_coil_self_inductance(
         dr_tf_inboard: float,
-        r_tf_arc: np.ndarray,
-        z_tf_arc: np.ndarray,
+        r_tf_arc: jnp.ndarray,
+        z_tf_arc: jnp.ndarray,
         itart: int,
         i_tf_shape: int,
         z_tf_inside_half: float,
@@ -2014,7 +1866,7 @@ class TFCoil(Model):
 
         Returns
         -------
-        float
+        :
             Self-inductance of the TF coil [H].
 
         Notes
@@ -2057,9 +1909,8 @@ class TFCoil(Model):
             self.data.build.r_tf_outboard_mid,
         )
 
-    @staticmethod
-    @_wrap_output(TFStressResults)
     def stresscl(  # noqa: PLR0917
+        self,
         n_tf_layer,
         n_radial_array,
         n_tf_wp_stress_layers,
@@ -2274,83 +2125,74 @@ class TFCoil(Model):
             If r_tf_inboard_in is approximately zero and i_tf_stress_model is not 2
 
         """
-        jeff = np.zeros((n_tf_layer,))
+        jeff = jnp.zeros((n_tf_layer,))
         # Effective current density [A/m2]
 
-        radtf = np.zeros((n_tf_layer + 1,))
+        radtf = jnp.zeros((n_tf_layer + 1,))
         # Radii used to define the layers used in the stress models [m]
         # Layers are labelled from inboard to outbard
 
-        eyoung_trans = np.zeros((n_tf_layer,))
+        eyoung_trans = jnp.zeros((n_tf_layer,))
         # Young's moduli (one per layer) of the TF coil in the
         # transverse (radial/toroidal) direction. Used in the stress
         # models [Pa]
 
-        poisson_trans = np.zeros((n_tf_layer,))
+        poisson_trans = jnp.zeros((n_tf_layer,))
         # Poisson's ratios (one per layer) of the TF coil between the
         # two transverse directions (radial and toroidal). Used in the
         # stress models.
 
-        eyoung_member_array = np.zeros((n_tf_wp_stress_layers,))
+        eyoung_member_array = jnp.zeros((n_tf_wp_stress_layers,))
         # Array to store the Young's moduli of the members to composite into smeared
         # properties [Pa]
 
-        poisson_member_array = np.zeros((n_tf_wp_stress_layers,))
+        poisson_member_array = jnp.zeros((n_tf_wp_stress_layers,))
         # Array to store the Poisson's ratios of the members to composite into smeared
         # properti
 
-        l_member_array = np.zeros((n_tf_wp_stress_layers,))
+        l_member_array = jnp.zeros((n_tf_wp_stress_layers,))
         # Array to store the linear dimension (thickness) of the members to composite
         # into smeared properties [m]
 
-        eyoung_axial = np.zeros((n_tf_layer,))
+        eyoung_axial = jnp.zeros((n_tf_layer,))
         # Young's moduli (one per layer) of the TF coil in the vertical
         # direction used in the stress models [Pa]
 
-        poisson_axial = np.zeros((n_tf_layer,))
+        poisson_axial = jnp.zeros((n_tf_layer,))
         # Poisson's ratios (one per layer) of the TF coil between the
         # vertical and transverse directions (in that order). Used in the
         # stress models. d(transverse strain)/d(vertical strain) with
         # only vertical stress.
 
-        sig_tf_wp_av_z = np.zeros(((n_tf_layer - i_tf_bucking) * n_radial_array,))
+        sig_tf_wp_av_z = jnp.zeros(((n_tf_layer - i_tf_bucking) * n_radial_array,))
         # TF Inboard leg WP smeared vertical stress r distribution at mid-plane [Pa]
 
-        sig_tf_r_max = np.zeros((n_tf_layer,))
+        sig_tf_r_max = jnp.zeros((n_tf_layer,))
         # Radial stress of the point of maximum shear stress of each layer [Pa]
 
-        sig_tf_t_max = np.zeros((n_tf_layer,))
+        sig_tf_t_max = jnp.zeros((n_tf_layer,))
         # Toroidal stress of the point of maximum shear stress of each layer [Pa]
 
-        sig_tf_z_max = np.zeros((n_tf_layer,))
+        sig_tf_z_max = jnp.zeros((n_tf_layer,))
         # Vertical stress of the point of maximum shear stress of each layer [Pa]
         # Rem : Currently constant but will be r dependent in the future
 
-        sig_tf_vmises_max = np.zeros((n_tf_layer,))
+        sig_tf_vmises_max = jnp.zeros((n_tf_layer,))
         # Von-Mises stress of the point of maximum shear stress of each layer [Pa]
 
-        s_shear_tf_peak = np.zeros((n_tf_layer,))
+        s_shear_tf_peak = jnp.zeros((n_tf_layer,))
         # Maximum shear stress, for the Tresca yield criterion of each layer [Pa]
         # If the CEA correction is addopted, the CEA corrected value is used
 
-        sig_tf_z = np.zeros((n_tf_layer * n_radial_array,))
+        sig_tf_z = jnp.zeros((n_tf_layer * n_radial_array,))
         # TF Inboard leg vertical tensile stress at mid-plane [Pa]
-
-        sig_tf_smeared_r = np.zeros((n_tf_layer * n_radial_array,))
-        # TF Inboard leg radial smeared stress r distribution at mid-plane [Pa]
-
-        sig_tf_smeared_t = np.zeros((n_tf_layer * n_radial_array,))
-        # TF Inboard leg tangential smeared stress r distribution at mid-plane [Pa]
-
-        sig_tf_smeared_z = np.zeros((n_tf_layer * n_radial_array,))
-        # TF Inboard leg vertical smeared stress r distribution at mid-plane [Pa]
 
         fac_sig_z_wp_av = 0.0
         # WP averaged vertical stress unsmearing factor
 
-        str_tf_r = np.zeros((n_radial_array * n_tf_layer,))
-        str_tf_t = np.zeros((n_radial_array * n_tf_layer,))
-        str_tf_z = np.zeros((n_radial_array * n_tf_layer,))
+        str_tf_r = jnp.zeros((n_radial_array * n_tf_layer,))
+        str_tf_t = jnp.zeros((n_radial_array * n_tf_layer,))
+        str_tf_z = jnp.zeros((n_radial_array * n_tf_layer,))
 
         sig_tf_case = None
         sig_tf_cs_bucked = None
@@ -2364,119 +2206,54 @@ class TFCoil(Model):
 
         # LAYER ELASTIC PROPERTIES
         # ------------------------
-        # Number of bucking layers
-        n_tf_bucking = i_tf_bucking
-
-        # CS properties (bucked and wedged)
-        # ---
-        if i_tf_bucking >= 2:
-            # Calculation performed at CS flux swing (no current on CS)
-            jeff[0] = 0.0
-
-            # Inner radius of the CS
-            if i_tf_inside_cs == TFCSRadialConfiguration.TF_INSIDE_CS:
-                # CS not used as wedge support i_tf_inside_cs = 1 (TF inside CS)
-                radtf[0] = 0.001
-            else:
-                radtf[0] = dr_bore
-
-            # Superconducting CS
-            if i_pf_conductor == PFConductorModel.SUPERCONDUCTING:
-                # Getting the turn dimention from scratch
-                # as the TF is called before CS in caller.f90
-                # -#
-
-                a_cs_turn = _cs_turn_area(
-                    j_cs_flat_top_end,
-                    j_cs_pulse_start,
-                    a_cs_poloidal,
-                    c_pf_coil_turn_peak_input,
-                    n_pf_coils_in_group,
-                )
-                t_cond_oh, t_cable_oh = _cs_stadium_thicknesses(
-                    a_cs_turn, f_dr_dz_cs_turn, radius_cs_turn_corners, f_a_cs_turn_steel
-                )
-                # -#
-
-                # Smeared elastic properties of the CS
-                # These smearing functions were written assuming transverse-
-                # isotropic materials; that is not true of the CS, where the
-                # stiffest dimension is toroidal and the radial and vertical
-                # dimension are less stiff. Nevertheless this attempts to
-                # hit the mark.
-                # [EDIT: eyoung_cond is for the TF coil, not the CS coil]
-
-                # Get transverse properties
-                eyoung_trans[0], poisson_trans[0] = _cs_transverse_modulus(
-                    eyoung_steel,
-                    f_a_cs_turn_steel,
-                    poisson_steel,
-                    eyoung_cond_axial,
-                    poisson_cond_axial,
-                )
-
-                # Smear the three concentric conductor, steel and insulation members.
-                eyoung_axial[0], poisson_axial[0], eyoung_cs_stiffest_leg = (
-                    _cs_axial_modulus(
-                        eyoung_member_array,
-                        poisson_member_array,
-                        l_member_array,
-                        eyoung_cond_trans,
-                        poisson_cond_trans,
-                        t_cable_oh,
-                        eyoung_steel,
-                        poisson_steel,
-                        t_cond_oh,
-                        eyoung_ins,
-                        poisson_ins,
-                        dx_tf_turn_insulation,
-                    )
-                )
-
-            # resistive CS (copper)
-            else:
-                # Here is a rough approximation
-                eyoung_trans[0] = eyoung_copper
-                eyoung_axial[0] = eyoung_copper
-                poisson_trans[0] = poisson_copper
-                poisson_axial[0] = poisson_copper
-
-        # ---
-
-        # CS-TF interlayer properties
-        # ---
-        if i_tf_bucking == 3:
-            # No current in this layer
-            jeff[1] = 0.0
-
-            # Outer radius of the CS
-            if i_tf_inside_cs == TFCSRadialConfiguration.TF_INSIDE_CS:
-                radtf[1] = _tf_inside_cs_radius(dr_bore, dr_tf_inboard, dr_cs_tf_gap)
-            else:
-                radtf[1] = _outer_cs_radius(dr_bore, dr_cs)
-
-            # Assumed to be Kapton for the moment
-            # Ref : https://www.dupont.com/content/dam/dupont/products-and-services/membranes-and-films/polyimde-films/documents/DEC-Kapton-summary-of-properties.pdf
-            eyoung_trans[1] = 2.5e9
-            eyoung_axial[1] = 2.5e9
-            poisson_trans[1] = 0.34  # Default value for young modulus
-            poisson_axial[1] = 0.34  # Default value for young modulus
-
-        # ---
-
-        # bucking cylinder/casing properties
-        # ---
-        if i_tf_bucking >= 1:
-            # No current in bucking cylinder/casing.
-            layer = n_tf_bucking - 1
-            jeff[layer] = 0.0
-            eyoung_buck = eyoung_steel if i_tf_sup == 1 else eyoung_res_tf_buck
-            eyoung_trans[layer] = eyoung_buck
-            eyoung_axial[layer] = eyoung_buck
-            poisson_trans[layer] = poisson_steel  # Seek better value for resistive TF.
-            poisson_axial[layer] = poisson_steel
-            radtf[layer] = r_tf_inboard_in
-
+        (
+            n_tf_bucking,
+            radtf,
+            eyoung_trans,
+            eyoung_axial,
+            poisson_trans,
+            poisson_axial,
+            eyoung_cs_stiffest_leg,
+        ) = self._bucking_properties(
+            i_tf_bucking,
+            i_tf_inside_cs,
+            i_tf_sup,
+            i_pf_conductor,
+            dr_bore,
+            j_cs_flat_top_end,
+            j_cs_pulse_start,
+            a_cs_poloidal,
+            c_pf_coil_turn_peak_input,
+            n_pf_coils_in_group,
+            f_dr_dz_cs_turn,
+            radius_cs_turn_corners,
+            f_a_cs_turn_steel,
+            eyoung_member_array,
+            poisson_member_array,
+            l_member_array,
+            eyoung_cond_trans,
+            poisson_cond_trans,
+            eyoung_cond_axial,
+            poisson_cond_axial,
+            eyoung_steel,
+            poisson_steel,
+            eyoung_ins,
+            poisson_ins,
+            dx_tf_turn_insulation,
+            eyoung_copper,
+            poisson_copper,
+            dr_tf_inboard,
+            dr_cs_tf_gap,
+            dr_cs,
+            eyoung_res_tf_buck,
+            r_tf_inboard_in,
+            jeff,
+            radtf,
+            eyoung_trans,
+            eyoung_axial,
+            poisson_trans,
+            poisson_axial,
+        )
         # ---
 
         # (Super)conductor layer properties
@@ -2576,14 +2353,6 @@ class TFCoil(Model):
                 eyoung_cond = eyoung_al
                 poisson_cond = poisson_al
 
-            # Effective WP young modulus in the toroidal direction [Pa]
-            # Rem : effect of cooling pipes and insulation not taken into account
-            #       for now as it needs a radially dependent Young modulus
-            eyoung_wp_trans_eff = eyoung_cond
-            eyoung_wp_trans = np.double(eyoung_cond)
-            poisson_wp_trans_eff = np.double(poisson_cond)
-            poisson_wp_trans = np.double(poisson_cond)
-
             a_wp_eff = (
                 r_tf_wp_inboard_outer**2 - r_tf_wp_inboard_inner**2
             ) * rad_tf_coil_inboard_toroidal_half
@@ -2597,13 +2366,21 @@ class TFCoil(Model):
                 fcoolcp,
             )
 
+            # Effective WP young modulus in the toroidal direction [Pa]
+            # Rem : effect of cooling pipes and insulation not taken into account
+            #       for now as it needs a radially dependent Young modulus
+            eyoung_wp_trans_eff = eyoung_cond
+            eyoung_wp_trans = eyoung_cond
+            poisson_wp_trans_eff = poisson_cond
+            poisson_wp_trans = poisson_cond
+
             # Effective young modulus used in stress calculations
             eyoung_wp_axial_eff = eyoung_wp_axial
             poisson_wp_axial_eff = poisson_wp_axial
 
             # Effect conductor layer inner/outer radius
-            r_wp_inner_eff = np.double(r_tf_wp_inboard_inner)
-            r_wp_outer_eff = np.double(r_tf_wp_inboard_outer)
+            r_wp_inner_eff = r_tf_wp_inboard_inner
+            r_wp_outer_eff = r_tf_wp_inboard_outer
 
         (
             jeff,
@@ -2636,9 +2413,6 @@ class TFCoil(Model):
             a_tf_plasma_case,
             rad_tf_coil_inboard_toroidal_half,
         )
-
-        # ---
-        # ------------------------
 
         # RADIAL STRESS SUBROUTINES CALL
         # ------------------------------
@@ -2721,20 +2495,12 @@ class TFCoil(Model):
                 str_tf_z, n_tf_bucking, n_radial_array
             )
 
-        # ---
-
-        # Storing the smeared properties for output
-
-        sig_tf_smeared_r[:] = sig_tf_r  # Array equation
-        sig_tf_smeared_t[:] = sig_tf_t  # Array equation
-        sig_tf_smeared_z[:] = sig_tf_z  # Array equation
-
-        # ------------------------------
+        sig_tf_smeared_r = sig_tf_r.copy()
+        sig_tf_smeared_t = sig_tf_t.copy()
+        sig_tf_smeared_z = sig_tf_z.copy()
 
         # STRESS DISTRIBUTIONS CORRECTIONS
-        # --------------------------------
         # SC central solenoid coil stress unsmearing (bucked and wedged only)
-        # ---
         if i_tf_bucking >= 2 and i_pf_conductor == PFConductorModel.SUPERCONDUCTING:
             sig_tf_r, sig_tf_t, sig_tf_z = _unsmear_cs_stress(
                 sig_tf_r,
@@ -2747,19 +2513,13 @@ class TFCoil(Model):
                 eyoung_trans[0],
             )
 
-        # ---
-
         # No TF vertical forces on CS and CS-TF layer (bucked and wedged only)
-        # ---
         # This correction is only applied if the plane stress model is used
         # as the generalized plane strain calculates the vertical stress properly
         if i_tf_bucking >= 2 and i_tf_stress_model == 1:
             sig_tf_z = _zero_cs_axial_stress(sig_tf_z, n_tf_bucking, n_radial_array)
 
-        # ---
-
         # Toroidal coil unsmearing
-        # ---
         # Copper magnets
         if i_tf_sup == 0:
             # Vertical force unsmearing factor
@@ -2813,17 +2573,11 @@ class TFCoil(Model):
             fac_sig_z_wp_av,
             f_tf_stress_front_case,
         )
-        # ---
 
         # Tresca / Von Mises yield criteria calculations
-        # -----------------------------
-        # Array equation
-
         s_shear_tf = calculate_tresca_stress(
             stress_x=sig_tf_r, stress_y=sig_tf_t, stress_z=sig_tf_z
         )
-
-        # Array equation
 
         sig_tf_vmises = calculate_von_mises_stress(
             stress_x=sig_tf_r,
@@ -2834,62 +2588,52 @@ class TFCoil(Model):
             stress_shear_zx=0.0,
         )
 
-        # Array equation
         s_shear_cea_tf_cond = s_shear_tf.copy()
 
-        # SC conducting layer stress distribution corrections
-        # ---
         if i_tf_sup == 1:
-            sig_tf_vmises, s_shear_cea_tf_cond = _winding_yield_corrections(
-                sig_tf_r,
-                sig_tf_t,
-                sig_tf_z,
-                sig_tf_vmises,
-                s_shear_cea_tf_cond,
-                n_tf_bucking * n_radial_array,
-                n_tf_layer * n_radial_array,
+            # SC conducting layer stress distribution corrections
+            arr_slice = slice(n_tf_bucking * n_radial_array, n_tf_layer * n_radial_array)
+            (sig_tf_vmises[arr_slice], s_shear_cea_tf_cond[arr_slice]) = (
+                _winding_yield_corrections(
+                    sig_tf_r[arr_slice], sig_tf_t[arr_slice], sig_tf_z[arr_slice]
+                )
             )
 
-        # ---
-        # -----------------------------
-
-        # Output formating : Maximum shear stress of each layer for the
-        # Tresca yield criterion
-        # ----------------
-        for ii in range(n_tf_layer):
-            # Select the numerical distribution for the per-layer peak scan.
-            if i_tf_tresca == 1 and i_tf_sup == 0 and ii >= i_tf_bucking + 1:
-                ii_max = _layer_peak_index(s_shear_cea_tf_cond, ii, n_radial_array)
-            else:
-                ii_max = _layer_peak_index(s_shear_tf, ii, n_radial_array)
-
-            # OUT.DAT output
-
-            sig_tf_r_max[ii] = sig_tf_r[ii_max]
-            sig_tf_t_max[ii] = sig_tf_t[ii_max]
-            sig_tf_z_max[ii] = sig_tf_z[ii_max]
-            sig_tf_vmises_max[ii] = sig_tf_vmises[ii_max]
-
-            # Maximum shear stress for the Tresca yield criterion
-            # (or CEA OOP correction)
-
-            if i_tf_tresca == 1 and i_tf_sup == 1 and ii >= i_tf_bucking + 1:
-                s_shear_tf_peak[ii] = s_shear_cea_tf_cond[ii_max]
-            else:
-                s_shear_tf_peak[ii] = s_shear_tf[ii_max]
-
-        # Constraint equation for the Tresca yield criterion
-
-        sig_tf_wp = s_shear_tf_peak[n_tf_bucking]
+        (
+            sig_tf_r_max,
+            sig_tf_r,
+            sig_tf_t_max,
+            sig_tf_t,
+            sig_tf_z_max,
+            sig_tf_z,
+            sig_tf_vmises_max,
+            sig_tf_vmises,
+            s_shear_tf_peak,
+        ) = _tresca_yield_crierion(
+            n_tf_layer,
+            i_tf_tresca,
+            i_tf_sup,
+            i_tf_bucking,
+            n_radial_array,
+            s_shear_cea_tf_cond,
+            s_shear_tf,
+            sig_tf_r_max,
+            sig_tf_r,
+            sig_tf_t_max,
+            sig_tf_t,
+            sig_tf_z_max,
+            sig_tf_z,
+            sig_tf_vmises_max,
+            sig_tf_vmises,
+            s_shear_tf_peak,
+        )
         # Maximum assumed in the first graded layer
-
         if i_tf_bucking >= 1:
             sig_tf_case = s_shear_tf_peak[n_tf_bucking - 1]
         if i_tf_bucking >= 2:
             sig_tf_cs_bucked = s_shear_tf_peak[0]
-        # ----------------
 
-        return (
+        return TFStressResults(
             RTZPoint(r=sig_tf_r_max, t=sig_tf_t_max, z=sig_tf_z_max),
             sig_tf_vmises_max,
             s_shear_tf_peak,
@@ -2907,7 +2651,8 @@ class TFCoil(Model):
             RTZPoint(r=str_tf_r, t=str_tf_t, z=str_tf_z),
             n_radial_array,
             n_tf_bucking,
-            sig_tf_wp,
+            # Constraint equation for the Tresca yield criterion
+            s_shear_tf_peak[n_tf_bucking],
             sig_tf_case,
             sig_tf_cs_bucked,
             strain_z_tf_inboard_wp,
@@ -2915,6 +2660,150 @@ class TFCoil(Model):
             insstrain,
             sig_tf_wp_av_z,
         )
+
+    def _bucking_properties(  # noqa: PLR0917
+        self,
+        i_tf_bucking,
+        i_tf_inside_cs,
+        i_tf_sup,
+        i_pf_conductor,
+        dr_bore,
+        j_cs_flat_top_end,
+        j_cs_pulse_start,
+        a_cs_poloidal,
+        c_pf_coil_turn_peak_input,
+        n_pf_coils_in_group,
+        f_dr_dz_cs_turn,
+        radius_cs_turn_corners,
+        f_a_cs_turn_steel,
+        eyoung_member_array,
+        poisson_member_array,
+        l_member_array,
+        eyoung_cond_trans,
+        poisson_cond_trans,
+        eyoung_cond_axial,
+        poisson_cond_axial,
+        eyoung_steel,
+        poisson_steel,
+        eyoung_ins,
+        poisson_ins,
+        dx_tf_turn_insulation,
+        eyoung_copper,
+        poisson_copper,
+        dr_tf_inboard,
+        dr_cs_tf_gap,
+        dr_cs,
+        eyoung_res_tf_buck,
+        r_tf_inboard_in,
+        jeff,
+        radtf,
+        eyoung_trans,
+        eyoung_axial,
+        poisson_trans,
+        poisson_axial,
+    ):
+        # Number of bucking layers
+        n_tf_bucking = i_tf_bucking
+
+        if i_tf_bucking >= 2:
+            # Calculation performed at CS flux swing (no current on CS)
+            # therefore jeff[0] = 0.0
+
+            radtf[0] = self._inner_radius_for_cs_position_to_tf(i_tf_inside_cs, dr_bore)
+            if i_pf_conductor == PFConductorModel.SUPERCONDUCTING:
+                (
+                    eyoung_trans[0],
+                    eyoung_axial[0],
+                    poisson_trans[0],
+                    poisson_axial[0],
+                    eyoung_cs_stiffest_leg,
+                ) = _superconducting_cs_bucking_properties(
+                    j_cs_flat_top_end,
+                    j_cs_pulse_start,
+                    a_cs_poloidal,
+                    c_pf_coil_turn_peak_input,
+                    n_pf_coils_in_group,
+                    f_dr_dz_cs_turn,
+                    radius_cs_turn_corners,
+                    f_a_cs_turn_steel,
+                    eyoung_member_array,
+                    poisson_member_array,
+                    l_member_array,
+                    eyoung_cond_trans,
+                    poisson_cond_trans,
+                    eyoung_cond_axial,
+                    poisson_cond_axial,
+                    eyoung_steel,
+                    poisson_steel,
+                    eyoung_ins,
+                    poisson_ins,
+                    dx_tf_turn_insulation,
+                )
+            else:
+                # resistive CS (copper) rough approximation
+                eyoung_trans[0] = eyoung_copper
+                eyoung_axial[0] = eyoung_copper
+                poisson_trans[0] = poisson_copper
+                poisson_axial[0] = poisson_copper
+                eyoung_cs_stiffest_leg = None
+
+        # CS-TF interlayer properties
+        # ---
+        if i_tf_bucking == 3:
+            # No current in this layer
+            # therefore jeff[1] = 0.0
+
+            radtf[1] = self._outer_radius_for_cs_position_to_tf(
+                i_tf_inside_cs, dr_bore, dr_tf_inboard, dr_cs_tf_gap, dr_cs
+            )
+            # Assumed to be Kapton for the moment
+            # Ref : https://www.dupont.com/content/dam/dupont/products-and-services/membranes-and-films/polyimde-films/documents/DEC-Kapton-summary-of-properties.pdf
+            eyoung_trans[1] = 2.5e9
+            eyoung_axial[1] = 2.5e9
+            poisson_trans[1] = 0.34  # Default value for young modulus
+            poisson_axial[1] = 0.34  # Default value for young modulus
+
+        # ---
+
+        # bucking cylinder/casing properties
+        # ---
+        if i_tf_bucking >= 1:
+            # No current in bucking cylinder/casing.
+            layer = n_tf_bucking - 1
+            jeff[layer] = 0.0
+            eyoung_buck = eyoung_steel if i_tf_sup == 1 else eyoung_res_tf_buck
+            eyoung_trans[layer] = eyoung_buck
+            eyoung_axial[layer] = eyoung_buck
+            poisson_trans[layer] = poisson_steel  # Seek better value for resistive TF.
+            poisson_axial[layer] = poisson_steel
+            radtf[layer] = r_tf_inboard_in
+
+        return (
+            n_tf_bucking,
+            radtf,
+            eyoung_trans,
+            eyoung_axial,
+            poisson_trans,
+            poisson_axial,
+            eyoung_cs_stiffest_leg,
+        )
+
+    @staticmethod
+    def _inner_radius_for_cs_position_to_tf(i_tf_inside_cs, dr_bore):
+        # Inner radius of the CS
+        if i_tf_inside_cs == TFCSRadialConfiguration.TF_INSIDE_CS:
+            # CS not used as wedge support i_tf_inside_cs = 1 (TF inside CS)
+            return 0.001
+        return dr_bore
+
+    @staticmethod
+    def _outer_radius_for_cs_position_to_tf(
+        i_tf_inside_cs, dr_bore, dr_tf_inboard, dr_cs_tf_gap, dr_cs
+    ):
+        # Outer radius of the CS
+        if i_tf_inside_cs == TFCSRadialConfiguration.TF_INSIDE_CS:
+            return _tf_inside_cs_radius(dr_bore, dr_tf_inboard, dr_cs_tf_gap)
+        return _outer_cs_radius(dr_bore, dr_cs)
 
     def out_stress(self, tf_stress: TFStressResults):
         """Subroutine showing the writing the TF midplane stress analysis
@@ -3194,7 +3083,7 @@ class TFCoil(Model):
             }
 
         sig_file_data = {
-            k: list(v) if isinstance(v, np.ndarray) else v
+            k: list(v) if isinstance(v, jnp.ndarray) else v
             for k, v in sig_file_data.items()
         }
 
@@ -3231,28 +3120,32 @@ class TFCoil(Model):
             )
 
 
-def _is_steel_bucking_modulus(modulus: float) -> bool | np.bool_:
+def _is_steel_bucking_modulus(modulus: float) -> bool | jnp.bool_:
     """Check whether the bucking modulus [Pa] matches steel at legacy tolerance."""
-    return abs(modulus - 205.0e9) < np.finfo(float(modulus)).eps
+    return jnp.abs(modulus - 205.0e9) < jnp.finfo(float).eps
 
 
+@jax.jit
 def _centerpost_top_height(z_tf_inside_half: float, dr_tf_outboard: float) -> float:
     """Return the elevation of the top of the centrepost above the midplane [m]."""
     return z_tf_inside_half + dr_tf_outboard
 
 
+@jax.jit
 def _power_in_megawatts(power: float) -> float:
     """Convert watts to megawatts using the legacy division."""
     return power / 1.0e6
 
 
+@jax.jit
 def _scale_report_quantity(
-    value: float | np.ndarray, factor: float
-) -> float | np.ndarray:
+    value: float | jnp.ndarray, factor: float
+) -> float | jnp.ndarray:
     """Apply a unit conversion without changing the input scalar or array."""
     return value * factor
 
 
+@jax.jit
 def _unsmear_cs_stress(
     sig_r, sig_t, sig_z, n_samples, stiffest, axial, steel, transverse
 ):
@@ -3260,27 +3153,30 @@ def _unsmear_cs_stress(
     r = sig_r.copy()
     t = sig_t.copy()
     z = sig_z.copy()
-    active = slice(0, max(0, n_samples))
+    active = slice(0, jnp.maximum(0, n_samples))
     r[active] = r[active] * stiffest / axial
     t[active] = t[active] * steel / transverse
     z[active] = z[active] * stiffest / axial
     return r, t, z
 
 
+@jax.jit
 def _zero_cs_axial_stress(
-    sig_z: np.ndarray, n_bucking: int, n_radial: int
-) -> np.ndarray:
+    sig_z: jnp.ndarray, n_bucking: int, n_radial: int
+) -> jnp.ndarray:
     """Return axial stress [Pa] with the unloaded layers zeroed."""
     result = sig_z.copy()
-    result[: max(0, (n_bucking - 1) * n_radial)] = 0.0
+    result[: jnp.maximum(0, (n_bucking - 1) * n_radial)] = 0.0
     return result
 
 
+@jax.jit
 def _stress_modulus_ratio(material: float, effective: float) -> float:
     """Divide the constituent material modulus by the effective composite modulus."""
     return material / effective
 
 
+@jax.jit
 def _unsmear_winding_stress(
     sig_r,
     sig_t,
@@ -3313,34 +3209,84 @@ def _unsmear_winding_stress(
     return r, t, z, wp_z
 
 
-def _winding_yield_corrections(r, t, z, von_mises, shear, start, stop):
+@jax.jit
+def _winding_yield_corrections(r, t, z):
     """Return corrected Von Mises and CEA shear distributions [Pa]."""
-    vm = von_mises.copy()
-    cea = shear.copy()
-    for ii in range(start, stop):
-        svmxz = calculate_von_mises_stress(0.0, t[ii], z[ii], 0.0, 0.0, 0.0)
-        svmyz = calculate_von_mises_stress(r[ii], 0.0, z[ii], 0.0, 0.0, 0.0)
-        vm[ii] = max(svmxz, svmyz)
-        cea[ii] = 1.02 * abs(r[ii]) + 1.6 * z[ii]
+    svmxz = calculate_von_mises_stress(0.0, t, z, 0.0, 0.0, 0.0)
+    svmyz = calculate_von_mises_stress(r, 0.0, z, 0.0, 0.0, 0.0)
+    vm = jnp.maximum(svmxz, svmyz)
+    cea = 1.02 * jnp.abs(r) + 1.6 * z
     return vm, cea
 
 
-def _layer_peak_index(shear: np.ndarray, layer: int, n_radial: int) -> int:
+@jax.jit
+def _tresca_yield_crierion(
+    n_tf_layer,
+    i_tf_tresca,
+    i_tf_sup,
+    i_tf_bucking,
+    n_radial_array,
+    s_shear_cea_tf_cond,
+    s_shear_tf,
+    sig_tf_r_max,
+    sig_tf_r,
+    sig_tf_t_max,
+    sig_tf_t,
+    sig_tf_z_max,
+    sig_tf_z,
+    sig_tf_vmises_max,
+    sig_tf_vmises,
+    s_shear_tf_peak,
+):
+    # Output formating : Maximum shear stress of each layer for the
+    # Tresca yield criterion
+    ii = jnp.arange(n_tf_layer)
+    shear = jnp.where(
+        i_tf_tresca == 1 and i_tf_sup == 0 and ii >= i_tf_bucking + 1,
+        s_shear_cea_tf_cond,
+        s_shear_tf,
+    )
+    ii_max = _layer_peak_index(shear, ii, n_radial_array)
+
+    # OUT.DAT output
+    sig_tf_r_max[ii] = sig_tf_r[ii_max]
+    sig_tf_t_max[ii] = sig_tf_t[ii_max]
+    sig_tf_z_max[ii] = sig_tf_z[ii_max]
+    sig_tf_vmises_max[ii] = sig_tf_vmises[ii_max]
+
+    s_shear_tf_peak[ii] = jnp.where(
+        i_tf_tresca == 1 and i_tf_sup == 1 and ii >= i_tf_bucking + 1,
+        s_shear_cea_tf_cond[ii_max],
+        s_shear_tf[ii_max],
+    )
+
+    return (
+        sig_tf_r_max,
+        sig_tf_r,
+        sig_tf_t_max,
+        sig_tf_t,
+        sig_tf_z_max,
+        sig_tf_z,
+        sig_tf_vmises_max,
+        sig_tf_vmises,
+        s_shear_tf_peak,
+    )
+
+
+@jax.jit
+def _layer_peak_index(shear: jnp.ndarray, layer: int, n_radial: int) -> int:
     """Find the first strictly positive shear maximum, defaulting to index zero."""
-    sig_max = 0.0
-    peak = 0
-    for jj in range(layer * n_radial, (layer + 1) * n_radial):
-        if sig_max < shear[jj]:
-            sig_max = shear[jj]
-            peak = jj
-    return peak
+    layer_slice = jnp.max(shear[layer * n_radial : (layer + 1) * n_radial], 0)
+
+    return layer * n_radial + jnp.argmax(layer_slice).astype(int)
 
 
 def _stress_bore_is_zero(radius: float) -> bool:
     """Test whether the bore radius is within floating point epsilon of zero."""
-    return abs(radius) < np.finfo(float(radius)).eps
+    return jnp.abs(radius) < jnp.finfo(float).eps
 
 
+@jax.jit
 def _stress_front_layers(  # noqa: PLR0917
     jeff,
     radtf,
@@ -3350,7 +3296,7 @@ def _stress_front_layers(  # noqa: PLR0917
     poisson_axial,
     n_tf_layer,
     n_before_wp,
-    n_tf_graded_layers,
+    n_tf_graded_layers: int,
     r_inner,
     r_outer,
     current,
@@ -3375,14 +3321,14 @@ def _stress_front_layers(  # noqa: PLR0917
     poisson_trans = poisson_trans.copy()
     poisson_axial = poisson_axial.copy()
     dr_wp_layer = (r_outer - r_inner) / n_tf_graded_layers
-    for ii in range(np.intc(n_tf_graded_layers)):
-        layer = n_before_wp + ii
-        jeff[layer] = current / (np.pi * (r_outer**2 - r_inner**2))
-        radtf[layer] = r_inner + ii * dr_wp_layer
-        eyoung_trans[layer] = young_trans
-        eyoung_axial[layer] = young_axial
-        poisson_trans[layer] = nu_trans
-        poisson_axial[layer] = nu_axial
+    ii = jnp.arange(n_tf_graded_layers)
+    layer = n_before_wp + ii
+    jeff[layer] = current / (jnp.pi * (r_outer**2 - r_inner**2))
+    radtf[layer] = r_inner + ii * dr_wp_layer
+    eyoung_trans[layer] = young_trans
+    eyoung_axial[layer] = young_axial
+    poisson_trans[layer] = nu_trans
+    poisson_axial[layer] = nu_axial
     # Steel case on the plasma side of the inboard TF coil (Issue #1509).
     jeff[n_tf_layer - 1] = 0.0
     radtf[n_tf_layer - 1] = r_outer
@@ -3399,6 +3345,7 @@ def _stress_front_layers(  # noqa: PLR0917
     return jeff, radtf, eyoung_trans, eyoung_axial, poisson_trans, poisson_axial, factor
 
 
+@jax.jit
 def _vertical_plane_stress(
     force: float, case_area: float, steel_area: float, turns: float
 ) -> float:
@@ -3406,11 +3353,13 @@ def _vertical_plane_stress(
     return force / (case_area + steel_area * turns)
 
 
+@jax.jit
 def _plane_stress_axial_strain(sig_tf_z, layer, modulus):
     """Return the axial strain in the selected mechanical layer."""
     return sig_tf_z[layer] / modulus
 
 
+@jax.jit
 def _plane_stress_insulator_strain(
     sig_tf_r, n_radial_array, stiffest_trans, eyoung_wp_trans, eyoung_ins
 ):
@@ -3418,11 +3367,13 @@ def _plane_stress_insulator_strain(
     return sig_tf_r[n_radial_array - 1] * stiffest_trans / eyoung_wp_trans / eyoung_ins
 
 
-def _wp_axial_strain(str_tf_z: np.ndarray, wp_index: int, n_radial_array: int) -> float:
+@jax.jit
+def _wp_axial_strain(str_tf_z: jnp.ndarray, wp_index: int, n_radial_array: int) -> float:
     """Return axial strain at the first winding-pack layer."""
     return str_tf_z[wp_index * n_radial_array]
 
 
+@jax.jit
 def _effective_wp_geometry(
     inner: float,
     outer: float,
@@ -3433,8 +3384,8 @@ def _effective_wp_geometry(
     nose_case: float,
 ) -> tuple[float, float, float]:
     """Return equivalent winding-pack radii [m] and steel section [m²]."""
-    r_inner = inner * np.sqrt(tan_theta_coil / half_angle)
-    r_outer = outer * np.sqrt(tan_theta_coil / half_angle)
+    r_inner = inner * jnp.sqrt(tan_theta_coil / half_angle)
+    r_outer = outer * jnp.sqrt(tan_theta_coil / half_angle)
     return r_inner, r_outer, total_steel - plasma_case - nose_case
 
 
@@ -3462,17 +3413,17 @@ def _wp_transverse_modulus(
     copper_fraction: float,
 ) -> tuple[float, float, float]:
     """Smear concentric winding-pack members for transverse stress (Fig. 10)."""
-    modulus = np.zeros(n_members)
-    poisson = np.zeros(n_members)
-    length = np.zeros(n_members)
+    modulus = jnp.zeros(n_members)
+    poisson = jnp.zeros(n_members)
+    length = jnp.zeros(n_members)
     modulus[0], poisson[0], length[0] = 0, poisson_steel, diameter
     modulus[1], length[1], poisson[1] = eyoung_series(
-        np.double(eyoung_cond),
+        eyoung_cond,
         (cable - diameter) * (1.0 - copper_fraction),
-        np.double(poisson_cond),
-        np.double(eyoung_copper),
+        poisson_cond,
+        eyoung_copper,
         (cable - diameter) * copper_fraction,
-        np.double(poisson_copper),
+        poisson_copper,
     )
     modulus[2], poisson[2], length[2] = eyoung_steel, poisson_steel, 2 * turn_steel
     modulus[3], poisson[3], length[3] = eyoung_ins, poisson_ins, 2 * t_ins_eff
@@ -3491,13 +3442,13 @@ def _lateral_case_correction(
     """Return the effective transverse modulus [Pa] and Poisson ratio."""
     modulus, _, poisson = eyoung_series(
         wp_modulus,
-        np.double(dx_tf_wp),
+        dx_tf_wp,
         wp_poisson,
-        np.double(steel_modulus),
+        steel_modulus,
         2.0 * dx_side_case,
-        np.double(steel_poisson),
+        steel_poisson,
     )
-    return modulus, np.double(poisson)
+    return modulus, poisson
 
 
 def _wp_axial_modulus(
@@ -3517,9 +3468,9 @@ def _wp_axial_modulus(
     copper_fraction: float,
 ) -> tuple[float, float, float]:
     """Return bare WP axial modulus [Pa], working area [m²], and Poisson ratio."""
-    modulus = np.zeros(n_members)
-    poisson = np.zeros(n_members)
-    area = np.zeros(n_members)
+    modulus = jnp.zeros(n_members)
+    poisson = jnp.zeros(n_members)
+    area = jnp.zeros(n_members)
     modulus[0], poisson[0], area[0] = eyoung_steel, poisson_steel, a_steel
     modulus[1], poisson[1], area[1] = eyoung_ins, poisson_ins, a_ins
     modulus[2], poisson[2] = eyoung_copper, poisson_copper
@@ -3607,16 +3558,17 @@ def _cs_axial_modulus(
     return eyoung, nu, stiffest
 
 
+@jax.jit
 def _cs_turn_area(
     j_cs_flat_top_end: float,
     j_cs_pulse_start: float,
     a_cs_poloidal: float,
-    c_pf_coil_turn_peak_input: np.ndarray,
-    n_pf_coils_in_group: np.ndarray,
+    c_pf_coil_turn_peak_input: jnp.ndarray,
+    n_pf_coils_in_group: jnp.ndarray,
 ) -> float:
     """Return the CS turn cross-section from the peak current per turn [m²]."""
     curr_oh_max = (
-        1.0e-6 * np.maximum(j_cs_flat_top_end, j_cs_pulse_start) * a_cs_poloidal
+        1.0e-6 * jnp.maximum(j_cs_flat_top_end, j_cs_pulse_start) * a_cs_poloidal
     )
     n_oh_turns = (
         1.0e6 * curr_oh_max / c_pf_coil_turn_peak_input[sum(n_pf_coils_in_group)]
@@ -3624,6 +3576,7 @@ def _cs_turn_area(
     return a_cs_poloidal / n_oh_turns
 
 
+@jax.jit
 def _cs_stadium_thicknesses(
     a_cs_turn: float,
     f_dr_dz_cs_turn: float,
@@ -3634,36 +3587,146 @@ def _cs_stadium_thicknesses(
     # Stadium turn geometry: https://doi.org/10.1016/j.fusengdes.2017.04.052
     dz_cs_turn = (a_cs_turn / f_dr_dz_cs_turn) ** 0.5
     dr_cs_turn = f_dr_dz_cs_turn * dz_cs_turn
-    p1 = ((dr_cs_turn - dz_cs_turn) / np.pi) ** 2
+    p1 = ((dr_cs_turn - dz_cs_turn) / jnp.pi) ** 2
     p2 = (
         (dr_cs_turn * dz_cs_turn)
-        - (4 - np.pi) * (radius_cs_turn_corners**2)
+        - (4 - jnp.pi) * (radius_cs_turn_corners**2)
         - (a_cs_turn * f_a_cs_turn_steel)
-    ) / np.pi
-    radius_cs_turn_cable_space = -((dr_cs_turn - dz_cs_turn) / np.pi) + np.sqrt(p1 + p2)
+    ) / jnp.pi
+    radius_cs_turn_cable_space = -((dr_cs_turn - dz_cs_turn) / jnp.pi) + jnp.sqrt(
+        p1 + p2
+    )
     return (dz_cs_turn / 2) - radius_cs_turn_cable_space, radius_cs_turn_cable_space * 2
 
 
+@jax.jit
+def _cs_turn_geometry(
+    j_cs_flat_top_end,
+    j_cs_pulse_start,
+    a_cs_poloidal,
+    c_pf_coil_turn_peak_input,
+    n_pf_coils_in_group,
+    f_dr_dz_cs_turn,
+    radius_cs_turn_corners,
+    f_a_cs_turn_steel,
+):
+    # Getting the turn dimention from scratch
+    # as the TF is called before CS in caller
+    a_cs_turn = _cs_turn_area(
+        j_cs_flat_top_end,
+        j_cs_pulse_start,
+        a_cs_poloidal,
+        c_pf_coil_turn_peak_input,
+        n_pf_coils_in_group,
+    )
+    return _cs_stadium_thicknesses(
+        a_cs_turn, f_dr_dz_cs_turn, radius_cs_turn_corners, f_a_cs_turn_steel
+    )
+
+
+@jax.jit
+def _superconducting_cs_bucking_properties(  # noqa: PLR0917
+    j_cs_flat_top_end,
+    j_cs_pulse_start,
+    a_cs_poloidal,
+    c_pf_coil_turn_peak_input,
+    n_pf_coils_in_group,
+    f_dr_dz_cs_turn,
+    radius_cs_turn_corners,
+    f_a_cs_turn_steel,
+    eyoung_member_array,
+    poisson_member_array,
+    l_member_array,
+    eyoung_cond_trans,
+    poisson_cond_trans,
+    eyoung_cond_axial,
+    poisson_cond_axial,
+    eyoung_steel,
+    poisson_steel,
+    eyoung_ins,
+    poisson_ins,
+    dx_tf_turn_insulation,
+) -> tuple[float, float, float, float, float]:
+    # CS properties (bucked and wedged)
+    # ---
+
+    # Superconducting CS
+    t_cond_oh, t_cable_oh = _cs_turn_geometry(
+        j_cs_flat_top_end,
+        j_cs_pulse_start,
+        a_cs_poloidal,
+        c_pf_coil_turn_peak_input,
+        n_pf_coils_in_group,
+        f_dr_dz_cs_turn,
+        radius_cs_turn_corners,
+        f_a_cs_turn_steel,
+    )
+    # Smeared elastic properties of the CS
+    # These smearing functions were written assuming transverse-
+    # isotropic materials; that is not true of the CS, where the
+    # stiffest dimension is toroidal and the radial and vertical
+    # dimension are less stiff. Nevertheless this attempts to
+    # hit the mark.
+    # [EDIT: eyoung_cond is for the TF coil, not the CS coil]
+
+    # Get transverse properties
+    eyoung_trans_0, poisson_trans_0 = _cs_transverse_modulus(
+        eyoung_steel,
+        f_a_cs_turn_steel,
+        poisson_steel,
+        eyoung_cond_axial,
+        poisson_cond_axial,
+    )
+
+    # Smear the three concentric conductor, steel and insulation members.
+    eyoung_axial_0, poisson_axial_0, eyoung_cs_stiffest_leg = _cs_axial_modulus(
+        eyoung_member_array,
+        poisson_member_array,
+        l_member_array,
+        eyoung_cond_trans,
+        poisson_cond_trans,
+        t_cable_oh,
+        eyoung_steel,
+        poisson_steel,
+        t_cond_oh,
+        eyoung_ins,
+        poisson_ins,
+        dx_tf_turn_insulation,
+    )
+    return (
+        eyoung_trans_0,
+        eyoung_axial_0,
+        poisson_trans_0,
+        poisson_axial_0,
+        eyoung_cs_stiffest_leg,
+    )
+
+
+@jax.jit
 def _tf_inside_cs_radius(dr_bore: float, dr_tf_inboard: float, gap: float) -> float:
     """Return the CS layer boundary when TF is inside CS [m]."""
     return dr_bore - dr_tf_inboard - gap
 
 
+@jax.jit
 def _outer_cs_radius(dr_bore: float, dr_cs: float) -> float:
     """Return the outer boundary of a CS inside TF [m]."""
     return dr_bore + dr_cs
 
 
+@jax.jit
 def _taper_top(z_plasma_xpoint_upper: float, dztop: float) -> float:
     """Return the taper top elevation [m]."""
     return z_plasma_xpoint_upper + dztop
 
 
+@jax.jit
 def _taper_width(r_cp_top: float, half_angle: float) -> float:
     """Return toroidal width at the taper top [m]."""
-    return 2.0 * r_cp_top * np.sin(half_angle)
+    return 2.0 * r_cp_top * jnp.sin(half_angle)
 
 
+@jax.jit
 def _coolant_channels(
     area_per_coil: float, n_coils: int, radius: float, height: float, thickness: float
 ) -> tuple[float, float, float, float]:
@@ -3671,52 +3734,61 @@ def _coolant_channels(
     acool = area_per_coil * n_coils
     dcool = 2.0 * radius
     lcool = 2.0 * (height + thickness)
-    return acool, dcool, lcool, acool / (np.pi * radius**2)
+    return acool, dcool, lcool, acool / (jnp.pi * radius**2)
 
 
+@jax.jit
 def _conductor_cooling_radius(
     volume: float, height: float, thickness: float, acool: float, n_channels: float
 ) -> float:
     """Return the equivalent cooled conductor radius [m]."""
     acpav = 0.5 * volume / (height + thickness) + acool
-    return (acpav / (np.pi * n_channels)) ** 0.5
+    return (acpav / (jnp.pi * n_channels)) ** 0.5
 
 
+@jax.jit
 def _centerpost_heating(resistive: float, nuclear_mw: float) -> float:
     """Return total centerpost heating power [W]."""
     return resistive + nuclear_mw * 1.0e6
 
 
+@jax.jit
 def _coolant_mass_flow(area: float, density: float, speed: float) -> float:
     """Return coolant mass flow [kg/s]."""
     return area * density * speed
 
 
+@jax.jit
 def _heating_per_step(power: float, n_steps: int) -> float:
     """Return the heating power in one integration step [W]."""
     return power / n_steps
 
 
+@jax.jit
 def _coolant_heat_increment(power: float, mass_flow: float, cp: float) -> float:
     """Return the coolant temperature increase for a heat input [K]."""
     return power / (mass_flow * cp)
 
 
+@jax.jit
 def _coolant_exit_speed(mass_flow: float, area: float, density: float) -> float:
     """Return coolant outlet speed [m/s]."""
     return mass_flow / (area * density)
 
 
+@jax.jit
 def _coolant_rise(outlet: float, inlet: float) -> float:
     """Return the inlet-to-outlet temperature rise [K]."""
     return outlet - inlet
 
 
+@jax.jit
 def _average_coolant_temp(inlet: float, rise: float) -> float:
     """Return mean coolant temperature [K]."""
     return inlet + 0.5 * rise
 
 
+@jax.jit
 def _coolant_heat_transfer(
     cp: float, mu: float, conductivity: float, reyn: float, diameter: float
 ) -> tuple[float, float, float]:
@@ -3727,14 +3799,16 @@ def _coolant_heat_transfer(
     return prndtl, nuselt, nuselt * conductivity / diameter
 
 
+@jax.jit
 def _coolant_film_temperature(
     power: float, h: float, radius: float, n_channels: float, length: float, mean: float
 ) -> tuple[float, float]:
     """Return coolant film temperature difference and average film temperature [K]."""
-    dtfilmav = power / (h * 2.0 * np.pi * radius * n_channels * length)
+    dtfilmav = power / (h * 2.0 * jnp.pi * radius * n_channels * length)
     return dtfilmav, mean + dtfilmav
 
 
+@jax.jit
 def _average_conductor_rise(
     power: float, volume: float, conductivity: float, ro: float, radius: float
 ) -> float:
@@ -3746,11 +3820,12 @@ def _average_conductor_rise(
             ro**2 * radius**2
             - 0.25 * radius**4
             - 0.75 * ro**4
-            + ro**4 * np.log(ro / radius)
+            + ro**4 * jnp.log(ro / radius)
         )
     )
 
 
+@jax.jit
 def _peak_conductor_rise(
     power: float, volume: float, conductivity: float, ro: float, radius: float
 ) -> float:
@@ -3758,7 +3833,7 @@ def _peak_conductor_rise(
     return (
         (power / volume)
         / (2.0 * conductivity)
-        * ((radius**2 - ro**2) / 2.0 + ro**2 * np.log(ro / radius))
+        * ((radius**2 - ro**2) / 2.0 + ro**2 * jnp.log(ro / radius))
     )
 
 
@@ -3769,6 +3844,7 @@ def _clamp_conductor_rise(rise: float) -> tuple[float, bool]:
     return rise, False
 
 
+@jax.jit
 def _average_centerpost_temperature(
     inlet: float, conductor_rise: float, film_rise: float, coolant_rise: float
 ) -> float:
@@ -3776,6 +3852,7 @@ def _average_centerpost_temperature(
     return inlet + conductor_rise + film_rise + 0.5 * coolant_rise
 
 
+@jax.jit
 def _peak_centerpost_temperature(
     inlet: float, coolant_rise: float, film_rise: float, conductor_rise: float
 ) -> float:
@@ -3783,11 +3860,13 @@ def _peak_centerpost_temperature(
     return _peak_film_temperature(inlet, coolant_rise, film_rise) + conductor_rise
 
 
+@jax.jit
 def _peak_film_temperature(inlet: float, coolant_rise: float, film_rise: float) -> float:
     """Return peak coolant film temperature [K]."""
     return inlet + coolant_rise + film_rise
 
 
+@jax.jit
 def _coolant_friction_factor(diameter: float, reyn: float) -> float:
     """Return coolant friction factor (Olujic, Chemical Engineering, Dec. 1981)."""
     roughrat = 4.6e-5 / diameter
@@ -3795,14 +3874,15 @@ def _coolant_friction_factor(diameter: float, reyn: float) -> float:
         1.0
         / (
             -2.0
-            * np.log10(
-                roughrat / 3.7 - 5.02 / reyn * np.log10(roughrat / 3.7 + 14.5 / reyn)
+            * jnp.log10(
+                roughrat / 3.7 - 5.02 / reyn * jnp.log10(roughrat / 3.7 + 14.5 / reyn)
             )
         )
         ** 2
     )
 
 
+@jax.jit
 def _coolant_pressure_drop(
     fricfac: float, length: float, diameter: float, density: float, speed: float
 ) -> float:
@@ -3810,6 +3890,7 @@ def _coolant_pressure_drop(
     return fricfac * (length / diameter) * density * 0.5 * speed**2
 
 
+@jax.jit
 def _coolant_pump_power(
     dpres: float, acool: float, speed: float, efficiency: float
 ) -> float:
@@ -3817,12 +3898,13 @@ def _coolant_pump_power(
     return dpres * acool * speed / efficiency
 
 
+@jax.jit
 def _coolant_inlet_pressure(tcoolmx: float, margin: float, dpres: float) -> float:
     """Return inlet pressure from the legacy water saturation fit [Pa]."""
     # Keenan, Keyes, Hill, Moore, Steam Tables, Wiley & Sons (1969).
     pcrt = 2.24e7
     tclmx = tcoolmx + margin
-    tclmxs = min(tclmx, 374.0)
+    tclmxs = jnp.minimum(tclmx, 374.0)
     fc = 0.65 - 0.01 * tclmxs
     sum_ = (
         -741.9242
@@ -3834,12 +3916,12 @@ def _coolant_inlet_pressure(tcoolmx: float, margin: float, dpres: float) -> floa
         + 0.2520658 * fc**6
         + 0.0518684 * fc**7
     )
-    psat = pcrt * np.exp(0.01 / (tclmxs + 273.0) * (374.0 - tclmxs) * sum_)
+    psat = pcrt * jnp.exp(0.01 / (tclmxs + 273.0) * (374.0 - tclmxs) * sum_)
     return psat + dpres
 
 
 def _d_shape_inductance(
-    dr_tf_inboard: float, r_tf_arc: np.ndarray, z_tf_arc: np.ndarray
+    dr_tf_inboard: float, r_tf_arc: jnp.ndarray, z_tf_arc: jnp.ndarray
 ) -> float:
     """Integrate the unit-current field over both arcs to obtain inductance [H]."""
     x0 = r_tf_arc[1]
@@ -3851,7 +3933,7 @@ def _d_shape_inductance(
 
 
 def _inboard_arc_inductance(
-    thickness: float, r_tf_arc: np.ndarray, z_tf_arc: np.ndarray, x0: float, y0: float
+    thickness: float, r_tf_arc: jnp.ndarray, z_tf_arc: jnp.ndarray, x0: float, y0: float
 ) -> float:
     """Accumulate inboard arc and straight-leg inductance [H]."""
     n_intervals = 100
@@ -3864,13 +3946,14 @@ def _inboard_arc_inductance(
     r = x0 - dr / 2.0
     ind_tf_coil = 0
     for _ in range(n_intervals):
-        b = constants.RMU0 / (2.0 * np.pi * r)
+        b = constants.RMU0 / (2.0 * jnp.pi * r)
+        h_thick = bo * jnp.sqrt(1 - ((r - x0) / ao) ** 2)
         if x0 - r < ai:
-            h_bore = y0 + bi * np.sqrt(1 - ((r - x0) / ai) ** 2)
-            h_thick = bo * np.sqrt(1 - ((r - x0) / ao) ** 2) - h_bore
+            h_bore = y0 + bi * jnp.sqrt(1 - ((r - x0) / ai) ** 2)
+            h_thick -= h_bore
         else:
             h_bore = 0.0
-            h_thick = bo * np.sqrt(1 - ((r - x0) / ao) ** 2) + z_tf_arc[0]
+            h_thick += z_tf_arc[0]
         # Assume B in the coil is half B in the bore; count both halves.
         ind_tf_coil += b * dr * (2.0 * h_bore + h_thick)
         r -= dr
@@ -3879,8 +3962,8 @@ def _inboard_arc_inductance(
 
 def _outboard_arc_inductance(
     thickness: float,
-    r_tf_arc: np.ndarray,
-    z_tf_arc: np.ndarray,
+    r_tf_arc: jnp.ndarray,
+    z_tf_arc: jnp.ndarray,
     x0: float,
     y0: float,
     ind_tf_coil: float,
@@ -3894,13 +3977,13 @@ def _outboard_arc_inductance(
     dr = ao / n_intervals
     r = x0 + dr / 2.0
     for _ in range(n_intervals):
-        b = constants.RMU0 / (2.0 * np.pi * r)
+        b = constants.RMU0 / (2.0 * jnp.pi * r)
         if r - x0 < ai:
-            h_bore = y0 + bi * np.sqrt(1 - ((r - x0) / ai) ** 2)
-            h_thick = bo * np.sqrt(1 - ((r - x0) / ao) ** 2) - h_bore
+            h_bore = y0 + bi * jnp.sqrt(1 - ((r - x0) / ai) ** 2)
+            h_thick = bo * jnp.sqrt(1 - ((r - x0) / ao) ** 2) - h_bore
         else:
             h_bore = 0.0
-            h_thick = bo * np.sqrt(1 - ((r - x0) / ao) ** 2)
+            h_thick = bo * jnp.sqrt(1 - ((r - x0) / ao) ** 2)
         ind_tf_coil += b * dr * (2.0 * h_bore + h_thick)
         r += dr
     return ind_tf_coil
@@ -3916,8 +3999,8 @@ def _picture_frame_inductance(
     return (
         (z_tf_inside_half + dr_tf_outboard)
         * constants.RMU0
-        / np.pi
-        * np.log(r_tf_outboard_mid / r_tf_inboard_mid)
+        / jnp.pi
+        * jnp.log(r_tf_outboard_mid / r_tf_inboard_mid)
     )
 
 
@@ -3959,7 +4042,7 @@ def _outboard_insulated_radius(radius: float, insulation: float) -> float:
 
 def _nonzero_force_radius(radius: float) -> float:
     """Avoid division by zero for coils without a bore."""
-    if abs(radius) < np.finfo(float(radius)).eps:
+    if jnp.abs(radius) < jnp.finfo(float).eps:
         return 1.0e-9
     return radius
 
@@ -3978,15 +4061,15 @@ def _total_vertical_force(
         * loading
         / (n_coils * dr**2)
         * (
-            outer**2 * np.log(outer / inner)
-            + outboard**2 * np.log((outboard + dr) / outboard)
-            + dr**2 * np.log((outboard + dr) / inner)
+            outer**2 * jnp.log(outer / inner)
+            + outboard**2 * jnp.log((outboard + dr) / outboard)
+            + dr**2 * jnp.log((outboard + dr) / inner)
             - dr * (outer + outboard)
             + 2.0
             * dr
             * (
-                outer * np.log(inner / outer)
-                + outboard * np.log((outboard + dr) / outboard)
+                outer * jnp.log(inner / outer)
+                + outboard * jnp.log((outboard + dr) / outboard)
             )
         )
     )
@@ -4007,44 +4090,46 @@ def _sliding_joint_forces(
         * loading
         / (n_coils * dr**2)
         * (
-            2.0 * outer**2 * np.log(outer / inner)
-            + 2.0 * dr**2 * np.log(r_cp_top / inner)
+            2.0 * outer**2 * jnp.log(outer / inner)
+            + 2.0 * dr**2 * jnp.log(r_cp_top / inner)
             + 3.0 * dr**2
             - 2.0 * dr * outer
-            + 4.0 * dr * outer * np.log(inner / outer)
+            + 4.0 * dr * outer * jnp.log(inner / outer)
         )
     )
     vforce_outboard = vforce_tot - vforce
     return vforce, vforce_outboard, vforce / vforce_tot
 
 
+@jax.jit
 def _clamped_joint_forces(vforce_tot: float, fraction: float) -> tuple[float, float]:
     """Return the inboard and outboard forces for a prescribed force split [N]."""
     vforce = fraction * vforce_tot
     return vforce, vforce * ((1.0 / fraction) - 1.0)
 
 
+@jax.jit
 def _all_coils_vertical_force(vforce: float, n_coils: int) -> float:
     """Return the inboard vertical force summed over TF coils [N]."""
     return vforce * n_coils
 
 
+@jax.jit
 def _d_shape_radial_arc(
     r_inner: float, rmajor: float, rminor: float, r_tf_outboard_in: float
-) -> np.ndarray:
+) -> jnp.ndarray:
     """Return five radial D-shape arc coordinates [m]."""
-    arc = np.zeros(5)
-    arc[0] = r_inner
-    arc[1] = rmajor - 0.2 * rminor
+    arc = jnp.zeros(5)
+    arc[(0, 4),] = r_inner
+    arc[(1, 3),] = rmajor - 0.2 * rminor
     arc[2] = r_tf_outboard_in
-    arc[3] = arc[1]
-    arc[4] = arc[0]
     return arc
 
 
-def _d_shape_vertical_arc(z_upper: float, z_tf_inside_half: float) -> np.ndarray:
+@jax.jit
+def _d_shape_vertical_arc(z_upper: float, z_tf_inside_half: float) -> jnp.ndarray:
     """Return five vertical D-shape arc coordinates [m]."""
-    arc = np.zeros(5)
+    arc = jnp.zeros(5)
     arc[0] = 0.6 * z_upper
     arc[1] = z_upper
     arc[3] = -z_tf_inside_half
@@ -4052,60 +4137,63 @@ def _d_shape_vertical_arc(z_upper: float, z_tf_inside_half: float) -> np.ndarray
     return arc
 
 
+@jax.jit
 def _single_null_d_shape_vertical_arc(
     z_tf_top: float, dr_tf_inboard: float, z_tf_inside_half: float
-) -> np.ndarray:
+) -> jnp.ndarray:
     """Return vertical arc coordinates for the unequal upper/lower heights [m]."""
     return _d_shape_vertical_arc(z_tf_top - dr_tf_inboard, z_tf_inside_half)
 
 
+@jax.jit
 def _flat_top_vertical_arc(
     z_tf_top: float, dr_tf_inboard: float, z_tf_inside_half: float
-) -> np.ndarray:
+) -> jnp.ndarray:
     """Return five vertical arc points for a horizontal upper and lower leg [m]."""
-    arc = np.zeros(5)
-    arc[0] = z_tf_top - dr_tf_inboard
-    arc[1] = z_tf_top - dr_tf_inboard
-    arc[3] = -z_tf_inside_half
-    arc[4] = -z_tf_inside_half
+    arc = jnp.zeros(5)
+    arc[(0, 1),] = z_tf_top - dr_tf_inboard
+    arc[(3, 4),] = -z_tf_inside_half
     return arc
 
 
-def _picture_frame_radial_arc(r_inner: float, r_outer: float) -> np.ndarray:
+@jax.jit
+def _picture_frame_radial_arc(r_inner: float, r_outer: float) -> jnp.ndarray:
     """Return five radial arc coordinates for a rectangular frame [m]."""
-    arc = np.zeros(5)
-    arc[0] = r_inner
-    arc[1] = r_outer
-    arc[2] = arc[1]
-    arc[3] = arc[1]
-    arc[4] = arc[0]
+    arc = jnp.zeros(5)
+    arc[(0, 4),] = r_inner
+    arc[(1, 2, 3),] = r_outer
     return arc
 
 
-def _arc_difference(z_tf_arc: np.ndarray) -> float:
+@jax.jit
+def _arc_difference(z_tf_arc: jnp.ndarray) -> float:
     """Return the length of the straight inboard leg [m]."""
     return z_tf_arc[0] - z_tf_arc[4]
 
 
-def _flat_top_radial_length(r_tf_arc: np.ndarray) -> float:
+@jax.jit
+def _flat_top_radial_length(r_tf_arc: jnp.ndarray) -> float:
     """Return the combined length of the straight radial segments [m]."""
     return 2 * (r_tf_arc[1] - r_tf_arc[0])
 
 
+@jax.jit
 def _arc_axes(
-    r_tf_arc: np.ndarray, z_tf_arc: np.ndarray, ii: int, thickness: float
+    r_tf_arc: jnp.ndarray, z_tf_arc: jnp.ndarray, ii: int, thickness: float
 ) -> tuple[float, float, float, float]:
     """Return inner and centroid semiaxes of one elliptical segment [m]."""
-    a = abs(r_tf_arc[ii + 1] - r_tf_arc[ii])
-    b = abs(z_tf_arc[ii + 1] - z_tf_arc[ii])
+    a = jnp.abs(r_tf_arc[ii + 1] - r_tf_arc[ii])
+    b = jnp.abs(z_tf_arc[ii + 1] - z_tf_arc[ii])
     return a, b, a + 0.5 * thickness, b + 0.5 * thickness
 
 
+@jax.jit
 def _add_quarter_arc(length: float, circumference: float) -> float:
     """Add the length of a quarter ellipse [m]."""
     return length + 0.25 * circumference
 
 
+@jax.jit
 def _picture_frame_length(
     z_tf_inside_half: float,
     dr_tf_inboard: float,
@@ -4118,6 +4206,7 @@ def _picture_frame_length(
     )
 
 
+@jax.jit
 def _centerpost_frame_length(
     z_tf_inside_half: float, z_tf_top: float, r_tf_outboard_mid: float, r_cp_top: float
 ) -> float:
@@ -4125,6 +4214,7 @@ def _centerpost_frame_length(
     return z_tf_inside_half + z_tf_top + 2.0 * (r_tf_outboard_mid - r_cp_top)
 
 
+@jax.jit
 def _peak_field_radius(
     r_tf_inboard_out: float,
     dr_tf_plasma_case: float,
@@ -4140,27 +4230,31 @@ def _peak_field_radius(
     )
 
 
+@jax.jit
 def _coil_angles(n_tf_coils: int) -> tuple[float, float]:
     """Return the toroidal half-angle [rad] and its tangent."""
-    half_angle = np.pi / n_tf_coils
-    return half_angle, np.tan(half_angle)
+    half_angle = jnp.pi / n_tf_coils
+    return half_angle, jnp.tan(half_angle)
 
 
+@jax.jit
 def _circular_case_area(r_tf_inboard_out: float, r_tf_inboard_in: float) -> float:
     """Return the circular inboard case cross-section [m²]."""
-    return np.pi * (r_tf_inboard_out**2 - r_tf_inboard_in**2)
+    return jnp.pi * (r_tf_inboard_out**2 - r_tf_inboard_in**2)
 
 
+@jax.jit
 def _straight_case_area(
     n_tf_coils: int, half_angle: float, r_tf_inboard_out: float, r_tf_inboard_in: float
 ) -> float:
     """Return the straight-sided inboard case cross-section [m²]."""
     return (
-        n_tf_coils * np.sin(half_angle) * np.cos(half_angle) * r_tf_inboard_out**2
-        - np.pi * r_tf_inboard_in**2
+        n_tf_coils * jnp.sin(half_angle) * jnp.cos(half_angle) * r_tf_inboard_out**2
+        - jnp.pi * r_tf_inboard_in**2
     )
 
 
+@jax.jit
 def _coil_leg_midplane(
     r_tf_inboard_out: float,
     r_tf_inboard_in: float,
@@ -4169,7 +4263,7 @@ def _coil_leg_midplane(
     dr_tf_outboard: float,
 ) -> tuple[float, float, float, float, float, float]:
     """Return toroidal width, outer-leg radii, outboard area and midplane widths."""
-    dx_tf_inboard_out_toroidal = 2.0 * r_tf_inboard_out * np.sin(half_angle)
+    dx_tf_inboard_out_toroidal = 2.0 * r_tf_inboard_out * jnp.sin(half_angle)
     r_tf_outboard_in = r_tf_outboard_mid - (dr_tf_outboard * 0.5)
     r_tf_outboard_out = r_tf_outboard_mid + (dr_tf_outboard * 0.5)
     a_tf_leg_outboard = dx_tf_inboard_out_toroidal * dr_tf_outboard
@@ -4185,6 +4279,7 @@ def _coil_leg_midplane(
     )
 
 
+@jax.jit
 def _plasma_case_fraction(f_dr_tf_plasma_case: float, dr_tf_inboard: float) -> float:
     """Return the plasma-facing thickness specified as an inboard fraction [m]."""
     return f_dr_tf_plasma_case * dr_tf_inboard
@@ -4198,14 +4293,17 @@ def _clip_plasma_case(
 ) -> float:
     """Enforce radial clearance for the winding pack [m]."""
     if dr_tf_plasma_case < (r_tf_inboard_in + dr_tf_inboard) * (
-        1 - (np.cos(np.pi / n_tf_coils))
+        1 - (jnp.cos(jnp.pi / n_tf_coils))
     ):
         return (
-            1.0 * (r_tf_inboard_in + dr_tf_inboard) * (1 - (np.cos(np.pi / n_tf_coils)))
+            1.0
+            * (r_tf_inboard_in + dr_tf_inboard)
+            * (1 - (jnp.cos(jnp.pi / n_tf_coils)))
         )
     return dr_tf_plasma_case
 
 
+@jax.jit
 def _sidewall_case_fraction(
     casths_fraction: float,
     r_tf_inboard_in: float,
@@ -4216,12 +4314,32 @@ def _sidewall_case_fraction(
     return (
         casths_fraction
         * (r_tf_inboard_in + dr_tf_nose_case)
-        * np.tan(np.pi / n_tf_coils)
+        * jnp.tan(jnp.pi / n_tf_coils)
     )
 
 
-def _he_density(temp: float) -> float:
-    """Fit helium density [kg/m³] at 100 bar for temperature in K."""
+def he_density(temp: float) -> float:
+    """
+    Fit helium density [kg/m³] at 100 bar for temperature in K.
+    from fit using the following data, valid in [4-50] K
+    Ref : R.D. McCarty, Adv. Cryo. Eng., 1990, 35, 1465-1475.
+
+    Parameters
+    ----------
+    temp :
+        Helium temperature [K].
+
+    Returns
+    -------
+    :
+        Helium density [kg/m3].
+    """
+    # Fit range validation
+    if temp < 4.0 or temp > 50.0:
+        logger.error(
+            "Helium temperature out of helium property fiting range [4-50] K. %s", temp
+        )
+
     # Third-order fit, linear interpolation, and second-order fit.
     if temp < 29.5:
         return (
@@ -4235,8 +4353,25 @@ def _he_density(temp: float) -> float:
     return 212.485251 - 4.18059786 * temp + 0.0289632937 * temp**2
 
 
-def _he_cp(temp: float) -> float:
-    """Fit helium specific heat [J/(kg·K)] at 100 bar for temperature in K."""
+def he_cp(temp: float) -> float:
+    """Fit helium specific heat [J/(kg·K)] at 100 bar for temperature in K.
+    using the following data valid in [4-50] K
+    Ref : R.D. McCarty, Adv. Cryo. Eng., 1990, 35, 1465-1475.
+
+    Parameters
+    ----------
+    temp :
+        Helium temperature [K].
+
+    Returns
+    -------
+    :
+        Themal capacity at constant pressure [K/[kg.K]].
+    """
+    if temp < 4.0 or temp > 50.0:
+        logger.error(
+            "Helium temperature out of helium property fiting range [4-50] K. %s", temp
+        )
     # Third-order fit, linear interpolation, and linear fit in [30-60] K.
     if temp < 29.5:
         cp = (
@@ -4256,7 +4391,7 @@ def _he_visco(temp: float) -> float:
     """Fit helium viscosity [Pa·s] at 100 bar for temperature in K."""
     # Fourth-order exponential fit in [4-25] K.
     if temp < 22.5:
-        return np.exp(
+        return jnp.exp(
             -9.19688182
             - 4.83007225e-1 * temp
             + 3.47720002e-2 * temp**2
@@ -4306,29 +4441,88 @@ def _al_th_cond(temp: float) -> float:
     return 250.4911087866094
 
 
-def _tf_current(
+@jax.jit
+def tf_current(
     n_tf_coils: int,
     b_plasma_toroidal_on_axis: float,
     rmajor: float,
     r_b_tf_inboard_peak: float,
     a_tf_inboard_total: float,
 ) -> tuple[float, float, float, float]:
-    """Return inboard field [T], total and per-coil current [A], and density [A/m²]."""
+    """Calculate the maximum B field and the corresponding TF current.
+
+    Parameters
+    ----------
+    n_tf_coils :
+        Number of TF coils.
+    b_plasma_toroidal_on_axis :
+        Toroidal magnetic field at the plasma center [T].
+    rmajor :
+        Major radius of the plasma [m].
+    r_b_tf_inboard_peak :
+        Radius at which the peak inboard B field occurs [m].
+    a_tf_inboard_total :
+        Cross-sectional area of the inboard leg of the TF coil [m²].
+
+    Returns
+    -------
+    b_tf_inboard_peak_symmetric:
+        Maximum B field on the magnet [T].
+    c_tf_total:
+        Total current in TF coils [A].
+    c_tf_coil:
+        Current per TF coil [A].
+    j_tf_coil_full_area:
+        Global inboard leg average current density in TF coils [A/m²].
+    """
     b_tf_inboard_peak_symmetric = (
         b_plasma_toroidal_on_axis * rmajor / r_b_tf_inboard_peak
     )
     c_tf_total = (
-        b_tf_inboard_peak_symmetric * r_b_tf_inboard_peak * (2 * np.pi / constants.RMU0)
+        b_tf_inboard_peak_symmetric * r_b_tf_inboard_peak * (2 * jnp.pi / constants.RMU0)
     )
     c_tf_coil = c_tf_total / n_tf_coils
     j_tf_coil_full_area = c_tf_total / a_tf_inboard_total
     return b_tf_inboard_peak_symmetric, c_tf_total, c_tf_coil, j_tf_coil_full_area
 
 
-def _tf_stored_magnetic_energy(
+def tf_stored_magnetic_energy(
     ind_tf_coil: float, c_tf_total: float, n_tf_coils: int
 ) -> tuple[float, float, float]:
-    """Return total energy [J, GJ] and energy per coil [J]."""
+    """Calculates the stored magnetic energy in a single TF coil.
+
+    Parameters
+    ----------
+    ind_tf_coil :
+        Self-inductance of the TF coil [H].
+    c_tf_total :
+        Current in all TF coils [A].
+    n_tf_coils :
+        Number of TF coils.
+
+    Returns
+    -------
+    e_tf_magnetic_stored_total:
+        Total stored magnetic energy in all TF coils [J].
+    e_tf_magnetic_stored_total_gj:
+        Total stored magnetic energy in all TF coils [GJ].
+    e_tf_coil_magnetic_stored:
+        Stored magnetic energy in a single TF coil [J].
+
+    Notes
+    -----
+    - The stored magnetic energy in an inductor is given by:
+      E = (1/2) * L * I² where E is the energy [J], L is the inductance [H],
+      and I is the current [A].
+
+    - Total energy is for all coils; per-coil energy is divided by n_tf_coils.
+
+    References
+    ----------
+    [1] http://hyperphysics.phy-astr.gsu.edu/hbase/electric/indeng.html
+
+    [2] https://en.wikipedia.org/wiki/Inductance#Self-inductance_and_magnetic_energy
+    """
     e_tf_magnetic_stored_total = 0.5 * ind_tf_coil * c_tf_total**2
     e_tf_magnetic_stored_total_gj = e_tf_magnetic_stored_total * 1.0e-9
     e_tf_coil_magnetic_stored = e_tf_magnetic_stored_total / n_tf_coils
@@ -4339,10 +4533,27 @@ def _tf_stored_magnetic_energy(
     )
 
 
-def _circumference(aaa: float, bbb: float) -> float:
-    """Approximate the ellipse circumference from its semiaxes [m]."""
+def circumference(aaa: float, bbb: float) -> float:
+    """Calculate ellipse arc circumference using Ramanujan approximation (m)
+    See https://www.johndcook.com/blog/2013/05/05/ramanujan-circumference-ellipse/
+    for a discussion of the precision of the formula
+
+    An ellipse has the following formula: (x/a)² + (y/b)² = 1
+
+    Parameters
+    ----------
+    aaa :
+        The value of a in the formula of the ellipse.
+    bbb :
+        The value of b in the formula of the ellipse.
+
+    Returns
+    -------
+    float
+        An approximation of the circumference of the ellipse.
+    """
     hh = (aaa - bbb) ** 2 / (aaa + bbb) ** 2
-    return np.pi * (aaa + bbb) * (1.0 + (3.0 * hh) / (10.0 + np.sqrt(4.0 - 3.0 * hh)))
+    return jnp.pi * (aaa + bbb) * (1.0 + (3.0 * hh) / (10.0 + jnp.sqrt(4.0 - 3.0 * hh)))
 
 
 def _inboard_case_width(
@@ -4352,7 +4563,7 @@ def _inboard_case_width(
     tan_theta_coil: float,
 ) -> float:
     """Return the toroidal width between the case corners [m]."""
-    return r_tf_inboard_out * np.sin(rad_tf_coil_inboard_toroidal_half) - (
+    return r_tf_inboard_out * jnp.sin(rad_tf_coil_inboard_toroidal_half) - (
         r_tf_inboard_in * tan_theta_coil
     )
 
@@ -4371,7 +4582,9 @@ def _tf_cryo_area(
     len_tf_coil: float, r_tf_inboard_mid: float, r_tf_outboard_mid: float
 ) -> float:
     """Return the area of both toroidal surfaces covering the TF coils [m²]."""
-    return 2.0 * len_tf_coil * 2.0 * np.pi * 0.5 * (r_tf_inboard_mid + r_tf_outboard_mid)
+    return (
+        2.0 * len_tf_coil * 2.0 * jnp.pi * 0.5 * (r_tf_inboard_mid + r_tf_outboard_mid)
+    )
 
 
 def eyoung_parallel(
@@ -4491,102 +4704,37 @@ def extended_plane_strain(
         for keyword callers; only its numerical value is used here.
 
     """
-    # outputs
-    sigr = np.zeros((n_radial_array * nlayers,))
-    # Stress distribution in the radial direction (r) [Pa]
-
-    sigt = np.zeros((n_radial_array * nlayers,))
-    # Stress distribution in the toroidal direction (t) [Pa]
-
-    sigz = np.zeros((n_radial_array * nlayers,))
-    # Stress distribution in the vertical direction (z)
-
-    str_r = np.zeros((n_radial_array * nlayers,))
-    # Strain distribution in the radial direction (r)
-
-    str_t = np.zeros((n_radial_array * nlayers,))
-    # Strain distribution in the toroidal direction (t)
-
-    str_z = np.zeros((n_radial_array * nlayers,))
-    # Uniform strain in the vertical direction (z)
-
-    r_deflect = np.zeros((n_radial_array * nlayers,))
-    # Radial displacement radial distribution [m]
-
-    rradius = np.zeros((n_radial_array * nlayers,))
-    # Radius array [m]
-
-    # local arrays
-    # Stiffness form of compliance tensor
-    nu_tz = np.zeros((nlayers,))
-    # Transverse-axial Poisson's ratio
-    # (ratio of axial strain to transverse strain upon transverse stress)
-    ey_bar_z = np.zeros((nlayers,))
-    # Axial effective Young's modulus (zero cross-strains, not stresses) [Pa]
-    ey_bar_t = np.zeros((nlayers,))
-    # Transverse effective Young's modulus [Pa]
-    nu_bar_t = np.zeros((nlayers,))
-    # Transverse effective Poisson's ratio
-    nu_bar_tz = np.zeros((nlayers,))
-    # Transverse-axial effective Poisson's ratio
-    nu_bar_zt = np.zeros((nlayers,))
-    # Axial-transverse effective Poisson's ratio
-
-    # Lorentz force parameters
-    currents = np.zeros((nlayers,))
-    # Currents in each layer [A]
-    currents_enclosed = np.zeros((nlayers,))
-    # Currents enclosed by inner radius of each layer [A]
-    f_lin_fac = np.zeros((nlayers,))
-    # Factor that multiplies r linearly in the force density
-    f_rec_fac = np.zeros((nlayers,))
-    # Factor that multiplies r reciprocally in the force density
-    f_int_a = np.zeros((nlayers,))
-    # Force density integral that adds to Lame parameter A
-    f_int_b = np.zeros((nlayers,))
-    # Force density integral that adds to Lame parameter B
-
     # Layer transfer matrices
-    m_int = np.zeros((5, 5, nlayers))
+    m_int = jnp.zeros((5, 5, nlayers))
     # Matrix that transforms the Lame parmeter vector from the
     # outer radius to the inner radius of each layer
-    m_ext = np.zeros((5, 5, nlayers))
+    m_ext = jnp.zeros((5, 5, nlayers))
     # Matrix that transforms the Lame parmeter vector from the
     # inner radius of one layer to the outer radius of the
     # next inner.
-    m_tot = np.zeros((5, 5, nlayers))
+    m_tot = jnp.zeros((5, 5, nlayers))
     # Matrix that transforms the Lame parmeter vector from the
     # outer radius of the outer layer to the inner radius of
     # each.
 
     # Axial force inner product
-    v_force_row = np.zeros((1, 5))
-    # Row vector (matrix multiplication is inner product) to
-    # obtain the axial force from the force-carrying layers
-    v_force_row_slip = np.zeros((1, 5))
+    v_force_row_slip = jnp.zeros((1, 5))
     # Row vector (matrix multiplication is inner product) to
     # obtain the axial force inner slip layers (no net force)
-    rad_row_helper = np.zeros((1, 5))
+    rad_row_helper = jnp.zeros((1, 5))
     # A helper variable to store [radius, 1, 0, 0, 0] in row
 
     # Boundary condition matrix
-    m_bc = np.zeros((4, 5))
+    m_bc = jnp.zeros((4, 5))
     # Boundary condition matrix. Multiply this with the
     # outermost solution vector, (A,B,eps_z,1.0,eps_z_slip),
     # to obtain a zero vector.
-    m_toinv = np.zeros((4, 4))
+    m_toinv = jnp.zeros((4, 4))
     # Matrix to invert to get the solution
-    RHS_vec = np.zeros((4,))
-    # Right-hand-side vector to divide m_toinv
-    a_vec_solution = np.zeros((5,))
+    a_vec_solution = jnp.zeros((5,))
     # Solution vector, Lame parameters at outer radius, strain
     # of force-carrying layers, and strain of slip layers
     # (A,B,eps_z,1,eps_z_slip)
-
-    # Constructing the solution everywhere
-    a_vec_layer = np.zeros((5,))
-    # Lame parameters and strains vector at outer radius
-    # of each layer
 
     # The stress calculation differential equations is analytically sloved
     # The final solution is given by the layer boundary conditions on
@@ -4600,9 +4748,7 @@ def extended_plane_strain(
     # This configuration JUST HAPPENS to work out because of
     # the layer order assembled by the calling adapter; if that changes,
     # will need a switch here.
-    nonslip_layer = i_tf_bucking
-
-    nonslip_layer = max(nonslip_layer, 1)
+    nonslip_layer = jnp.maximum(i_tf_bucking, 1)
 
     # Stiffness tensor factors
     # Section 3 in the writeup
@@ -4610,147 +4756,147 @@ def extended_plane_strain(
     # ***
     # Dependent Poisson's ratio: nu-transverse-axial
     # from nu-axial-transverse and the Young's moduli
-    nu_tz[:] = nu_zt * ey_t / ey_z
+    # Transverse-axial Poisson's ratio
+    # (ratio of axial strain to transverse strain upon transverse stress)
+    nu_tz = nu_zt * ey_t / ey_z
 
     # Effective Young's Moduli and Poisson's ratios
     # holding strain, not stress, cross-terms constant
-    ey_bar_z[:] = ey_z * (1 - nu_t) / (1 - nu_t - 2 * nu_tz * nu_zt)
-    ey_bar_t[:] = (
-        ey_t * (1 - nu_tz * nu_zt) / (1 - nu_t - 2 * nu_tz * nu_zt) / (1 + nu_t)
-    )
+    # Axial effective Young's modulus (zero cross-strains, not stresses) [Pa]
+    ey_bar_z = ey_z * (1 - nu_t) / (1 - nu_t - 2 * nu_tz * nu_zt)
+    # Transverse effective Young's modulus [Pa]
+    ey_bar_t = ey_t * (1 - nu_tz * nu_zt) / (1 - nu_t - 2 * nu_tz * nu_zt) / (1 + nu_t)
 
-    nu_bar_t[:] = (nu_t + nu_tz * nu_zt) / (1 - nu_tz * nu_zt)
-    nu_bar_tz[:] = nu_tz / (1 - nu_t)
-    nu_bar_zt[:] = nu_zt * (1 + nu_t) / (1 - nu_tz * nu_zt)
+    # Transverse, tranverse-axial and axial-transverse effective Poisson's ratio
+    nu_bar_t = (nu_t + nu_tz * nu_zt) / (1 - nu_tz * nu_zt)
+    nu_bar_tz = nu_tz / (1 - nu_t)
+    nu_bar_zt = nu_zt * (1 + nu_t) / (1 - nu_tz * nu_zt)
 
     # Lorentz force parameters
     # Section 13 in the writeup
-    # ***
     # Currents in each layer [A]
-    currents[:] = np.pi * d_curr * (rad[1 : nlayers + 1] ** 2 - rad[:nlayers] ** 2)
+    currents = jnp.pi * d_curr * (rad[1 : nlayers + 1] ** 2 - rad[:nlayers] ** 2)
     # Currents enclosed by inner radius of each layer [A]
+    currents_enclosed = jnp.zeros((nlayers,))
     currents_enclosed[0] = 0.0
-
-    for ii in range(1, nlayers):
-        currents_enclosed[ii] = currents_enclosed[ii - 1] + currents[ii - 1]
+    currents_enclosed[1:] = jnp.cumsum(currents[: nlayers - 1])
     # Factor that multiplies r linearly in the force density
-    f_lin_fac[:] = constants.RMU0 / 2.0 * d_curr**2
+    f_lin_fac = constants.RMU0 / 2.0 * d_curr**2
     # Factor that multiplies r reciprocally in the force density
-    f_rec_fac[:] = (
+    f_rec_fac = (
         constants.RMU0
         / 2.0
-        * (d_curr * currents_enclosed / np.pi - d_curr**2 * rad[:nlayers] ** 2)
+        * (d_curr * currents_enclosed / jnp.pi - d_curr**2 * rad[:nlayers] ** 2)
     )
     # Force density integral that adds to Lame parameter A
-    f_int_a[:] = 0.5 * f_lin_fac * (
+    f_int_a = 0.5 * f_lin_fac * (
         rad[1 : nlayers + 1] ** 2 - rad[:nlayers] ** 2
-    ) + f_rec_fac * np.log(rad[1 : nlayers + 1] / rad[:nlayers])
+    ) + f_rec_fac * jnp.log(rad[1 : nlayers + 1] / rad[:nlayers])
     if f_rec_fac[0] == 0:
         f_int_a[0] = 0.5 * f_lin_fac[0] * (rad[1] ** 2 - rad[0] ** 2)
 
     # Force density integral that adds to Lame parameter B
-    f_int_b[:] = 0.25 * f_lin_fac * (
+    f_int_b = 0.25 * f_lin_fac * (
         rad[1 : nlayers + 1] ** 4 - rad[:nlayers] ** 4
     ) + 0.5 * f_rec_fac * (rad[1 : nlayers + 1] ** 2 - rad[:nlayers] ** 2)
 
     # Transformation matrix from outer to inner Lame parameters
     # Section 5 in the writeup
     # With Section 12 anisotropic materials properties
-    # ***
     # m_int[kk] multiplies Lame parameter vector of layer kk (A,B,eps_z,1.0,eps_z_slip)
     # and transforms the values at the outer radius to the values at the inner radius
-    for kk in range(nlayers):
-        m_int[0, 0, kk] = 1.0
-        m_int[1, 1, kk] = 1.0
-        m_int[2, 2, kk] = 1.0
-        m_int[3, 3, kk] = 1.0
-        m_int[4, 4, kk] = 1.0
-
-        m_int[0, 3, kk] = -0.5 / ey_bar_t[kk] * f_int_a[kk]
-        m_int[1, 3, kk] = 0.5 / ey_bar_t[kk] * f_int_b[kk]
+    m_int[*jnp.diag_indices(4), :nlayers] = 1.0
+    m_int[0, 3, :nlayers] = -0.5 / ey_bar_t[:nlayers] * f_int_a[:nlayers]
+    m_int[1, 3, :nlayers] = 0.5 / ey_bar_t[:nlayers] * f_int_b[:nlayers]
 
     # Transformation matrix between layers
     # Section 6 in the writeup
     # With Section 12 anisotropic materials properties
     # With Section 15 inner slip-decoupled layers
-    # ***
     # m_ext[kk] multiplies Lame parameter vector of layer kk (A,B,eps_z,1.0,eps_z_slip)
     # and transforms the values at the inner radius to the values at the outer radius
     # of layer kk-1
-    for kk in range(1, nonslip_layer - 1):
-        ey_fac = ey_bar_t[kk] / ey_bar_t[kk - 1]
-        m_ext[0, 2, kk] = 0.0
-        m_ext[0, 4, kk] = 0.5 * (ey_fac * nu_bar_zt[kk] - nu_bar_zt[kk - 1])
+    kk = slice(1, nonslip_layer - 1)
+    kk_1 = slice(nonslip_layer - 2)
+    ey_fac = ey_bar_t[kk] / ey_bar_t[kk_1]
+    m_ext[0, 2, kk] = 0.0
+    m_ext[0, 4, kk] = 0.5 * (ey_fac * nu_bar_zt[kk] - nu_bar_zt[kk_1])
 
     if nonslip_layer > 1:
         ey_fac = ey_bar_t[nonslip_layer - 1] / ey_bar_t[nonslip_layer - 2]
         m_ext[0, 2, nonslip_layer - 1] = 0.5 * ey_fac * nu_bar_zt[nonslip_layer - 1]
         m_ext[0, 4, nonslip_layer - 1] = 0.5 * (-nu_bar_zt[nonslip_layer - 2])
 
-    for kk in range(nonslip_layer, nlayers):
-        ey_fac = ey_bar_t[kk] / ey_bar_t[kk - 1]
-        m_ext[0, 2, kk] = 0.5 * (ey_fac * nu_bar_zt[kk] - nu_bar_zt[kk - 1])
-        m_ext[0, 4, kk] = 0.0
+    kk = slice(nonslip_layer, nlayers)
+    kk_1 = slice(nonslip_layer - 1, nlayers - 1)
+    ey_fac = ey_bar_t[kk] / ey_bar_t[kk_1]
+    m_ext[0, 2, kk] = 0.5 * (ey_fac * nu_bar_zt[kk] - nu_bar_zt[kk_1])
+    m_ext[0, 4, kk] = 0.0
 
-    for kk in range(1, nlayers):
-        ey_fac = ey_bar_t[kk] / ey_bar_t[kk - 1]
-        m_ext[0, 0, kk] = 0.5 * (ey_fac * (1 + nu_bar_t[kk]) + 1 - nu_bar_t[kk - 1])
-        if rad[kk] > 0:
-            m_ext[0, 1, kk] = (
-                0.5 / rad[kk] ** 2 * (1 - nu_bar_t[kk - 1] - ey_fac * (1 - nu_bar_t[kk]))
-            )
+    kk = slice(1, nlayers)
+    kk_1 = slice(nlayers - 1)
+    ey_fac = ey_bar_t[kk] / ey_bar_t[kk_1]
+    rkk = jnp.nonzero(rad[kk] > 0)[0]
 
-        m_ext[1, 0, kk] = rad[kk] ** 2 * (1 - m_ext[0, 0, kk])
-        m_ext[1, 1, kk] = 1 - rad[kk] ** 2 * m_ext[0, 1, kk]
-        m_ext[1, 2, kk] = -(rad[kk] ** 2) * m_ext[0, 2, kk]
-        m_ext[1, 4, kk] = -(rad[kk] ** 2) * m_ext[0, 4, kk]
-        m_ext[2, 2, kk] = 1.0
-        m_ext[3, 3, kk] = 1.0
-        m_ext[4, 4, kk] = 1.0
+    m_ext[0, 0, kk] = 0.5 * (ey_fac * (1 + nu_bar_t[kk]) + 1 - nu_bar_t[kk_1])
+    m_ext[0, 1, rkk] = (
+        0.5 / rad[rkk] ** 2 * (1 - nu_bar_t[rkk - 1] - ey_fac * (1 - nu_bar_t[rkk]))
+    )
+    m_ext[1, 0, kk] = rad[kk] ** 2 * (1 - m_ext[0, 0, kk])
+    m_ext[1, 1, kk] = 1 - rad[kk] ** 2 * m_ext[0, 1, kk]
+    m_ext[1, 2, kk] = -(rad[kk] ** 2) * m_ext[0, 2, kk]
+    m_ext[1, 4, kk] = -(rad[kk] ** 2) * m_ext[0, 4, kk]
+    m_ext[2, 2, kk] = m_ext[3, 3, kk] = m_ext[4, 4, kk] = 1.0
 
     # Total transformation matrix, from Lame parmeters at outside to
     # Lame parameters at inside of each layer
     # Section 7 in the writeup
     # ***
     m_tot[:, :, nlayers - 1] = m_int[:, :, nlayers - 1]
-
-    for kk in range(nlayers - 2, -1, -1):
-        m_tot[:, :, kk] = np.ascontiguousarray(m_int[:, :, kk]) @ (
-            np.ascontiguousarray(m_ext[:, :, kk + 1])
-            @ np.ascontiguousarray(m_tot[:, :, kk + 1])
-        )
+    kk = slice(nlayers - 2, -1, -1)
+    kk_p1 = slice(nlayers - 1, 0, -1)
+    m_tot[:, :, kk] = jnp.asarray(m_int[:, :, kk]) @ (
+        jnp.asarray(m_ext[:, :, kk_p1]) @ jnp.asarray(m_tot[:, :, kk_p1])
+    )
 
     # Axial force inner product. Dot-product this with the
     # outermost solution vector, (A,B,eps_z,1.0,eps_z_slip),
     # to obtain the axial force.
     # Section 8 in the writeup
-    # ***
     # Axial stiffness products
-    ey_bar_z_area = np.pi * sum(
+    ey_bar_z_area = jnp.pi * sum(
         ey_bar_z[nonslip_layer - 1 : nlayers]
         * (rad[nonslip_layer : nlayers + 1] ** 2 - rad[nonslip_layer - 1 : nlayers] ** 2)
     )
-    ey_bar_z_area_slip = np.pi * sum(
+    ey_bar_z_area_slip = jnp.pi * sum(
         ey_bar_z[: nonslip_layer - 1]
         * (rad[1:nonslip_layer] ** 2 - rad[: nonslip_layer - 1] ** 2)
     )
 
     # Axial stiffness inner product, for layers which carry axial force
     rad_row_helper[0, :] = [rad[nlayers] ** 2, 1, 0, 0, 0]
-    v_force_row[:, :] = (
-        2 * np.pi * ey_bar_z[nlayers - 1] * nu_bar_tz[nlayers - 1] * rad_row_helper
+    # Row vector (matrix multiplication is inner product) to
+    # obtain the axial force from the force-carrying layers
+    v_force_row = (
+        2 * jnp.pi * ey_bar_z[nlayers - 1] * nu_bar_tz[nlayers - 1] * rad_row_helper
     )
     rad_row_helper[0, :] = [rad[nonslip_layer - 1] ** 2, 1, 0, 0, 0]
-    v_force_row[:, :] = v_force_row - 2 * np.pi * ey_bar_z[
-        nonslip_layer - 1
-    ] * nu_bar_tz[nonslip_layer - 1] * (
-        rad_row_helper @ np.ascontiguousarray(m_tot[:, :, nonslip_layer - 1])
+    v_force_row -= (
+        2
+        * jnp.pi
+        * ey_bar_z[nonslip_layer - 1]
+        * nu_bar_tz[nonslip_layer - 1]
+        * (rad_row_helper @ jnp.asarray(m_tot[:, :, nonslip_layer - 1]))
     )
-    for kk in range(nonslip_layer, nlayers):
-        rad_row_helper[0, :] = [rad[kk] ** 2, 1, 0, 0, 0]
-        v_force_row[:, :] = v_force_row + 2 * np.pi * (
-            ey_bar_z[kk - 1] * nu_bar_tz[kk - 1] - ey_bar_z[kk] * nu_bar_tz[kk]
-        ) * (rad_row_helper @ np.ascontiguousarray(m_tot[:, :, kk]))
+    kk = slice(nonslip_layer, nlayers)
+    kk_1 = slice(nonslip_layer - 1, nlayers - 1)
+    rad_row_helper[0, :] = [rad[kk] ** 2, 1, 0, 0, 0]
+    v_force_row += (
+        2
+        * jnp.pi
+        * (ey_bar_z[kk_1] * nu_bar_tz[kk_1] - ey_bar_z[kk] * nu_bar_tz[kk])
+        * (rad_row_helper @ jnp.asarray(m_tot[:, :, kk]))
+    )
 
     # Include the effect of axial stiffness
     v_force_row[0, 2] += ey_bar_z_area
@@ -4758,29 +4904,30 @@ def extended_plane_strain(
     # Axial stiffness inner product, for layers which DON'T carry force
     if nonslip_layer > 1:
         rad_row_helper[0, :] = [rad[nonslip_layer - 1] ** 2, 1, 0, 0, 0]
-        v_force_row_slip[:, :] = (
+        v_force_row_slip = (
             2
-            * np.pi
+            * jnp.pi
             * ey_bar_z[nonslip_layer - 2]
             * nu_bar_tz[nonslip_layer - 2]
-            * (rad_row_helper @ np.ascontiguousarray(m_tot[:, :, nonslip_layer - 1]))
+            * (rad_row_helper @ jnp.asarray(m_tot[:, :, nonslip_layer - 1]))
         )
         rad_row_helper[0, :] = [rad[0] ** 2, 1, 0, 0, 0]
-        v_force_row_slip[:, :] -= (
+        v_force_row_slip -= (
             2
-            * np.pi
+            * jnp.pi
             * ey_bar_z[0]
             * nu_bar_tz[0]
-            * (rad_row_helper @ np.ascontiguousarray(m_tot[:, :, 0]))
+            * (rad_row_helper @ jnp.asarray(m_tot[:, :, 0]))
         )
-        for kk in range(1, nonslip_layer - 1):
-            rad_row_helper[0, :] = [rad[kk] ** 2, 1, 0, 0, 0]
-            v_force_row_slip[:, :] += (
-                2
-                * np.pi
-                * (ey_bar_z[kk - 1] * nu_bar_tz[kk - 1] - ey_bar_z[kk] * nu_bar_tz[kk])
-                * (rad_row_helper @ np.ascontiguousarray(m_tot[:, :, kk]))
-            )
+        kk = slice(1, nonslip_layer - 1)
+        kk_1 = slice(nonslip_layer - 2)
+        rad_row_helper[0, :] = [rad[kk] ** 2, 1, 0, 0, 0]
+        v_force_row_slip += (
+            2
+            * jnp.pi
+            * (ey_bar_z[kk_1] * nu_bar_tz[kk_1] - ey_bar_z[kk] * nu_bar_tz[kk])
+            * (rad_row_helper @ jnp.asarray(m_tot[:, :, kk]))
+        )
         # Include the effect of axial stiffness
         v_force_row_slip[0, 4] += ey_bar_z_area_slip
     else:
@@ -4795,33 +4942,21 @@ def extended_plane_strain(
     # Section 9 in the writeup
     # ***
     # Outer boundary condition row, zero radial stress
-    m_bc[0, :] = [
+    m_bc[0, :3] = [
         (1 + nu_bar_t[nlayers - 1]) * rad[nlayers] ** 2,
         -1 + nu_bar_t[nlayers - 1],
         nu_bar_zt[nlayers - 1] * rad[nlayers] ** 2,
-        0,
-        0,
     ]
     # Inner boundary condition row, zero radial stress
     # or zero displacement if rad(1)=0
-    if nonslip_layer > 1:
-        m_bc[1, :] = [
-            (1 + nu_bar_t[0]) * rad[0] ** 2,
-            -1 + nu_bar_t[0],
-            0,
-            0,
-            nu_bar_zt[0] * rad[0] ** 2,
-        ]
-    else:
-        m_bc[1, :] = [
-            (1 + nu_bar_t[0]) * rad[0] ** 2,
-            -1 + nu_bar_t[0],
-            nu_bar_zt[0] * rad[0] ** 2,
-            0,
-            0,
-        ]
+    m_bc_ind = (0, 1, 4) if nonslip_layer > 1 else slice(0, 3)
+    m_bc[1, m_bc_ind] = [
+        (1 + nu_bar_t[0]) * rad[0] ** 2,
+        -1 + nu_bar_t[0],
+        nu_bar_zt[0] * rad[0] ** 2,
+    ]
 
-    m_bc[1, :] = np.ascontiguousarray(m_bc[1, :]) @ np.ascontiguousarray(m_tot[:, :, 0])
+    m_bc[1, :] = jnp.asarray(m_bc[1, :]) @ jnp.asarray(m_tot[:, :, 0])
     # Axial force boundary condition
     m_bc[2, :] = v_force_row[0, :]
     m_bc[2, 3] -= v_force
@@ -4835,66 +4970,108 @@ def extended_plane_strain(
     # ***
     m_toinv[:, :3] = m_bc[:, :3]
     m_toinv[:, 3] = m_bc[:, 4]
-    RHS_vec[:] = -m_bc[:, 3]
+    RHS_vec = -m_bc[:, 3]
 
-    a_vec_solution[:4] = np.linalg.solve(m_toinv, RHS_vec)
+    a_vec_solution[:4] = jnp.linalg.solve(m_toinv, RHS_vec)
 
     a_vec_solution[4] = a_vec_solution[3]
     a_vec_solution[3] = 1
 
-    # Radial/toroidal/vertical stress radial distribution
-    # ------
-    # Radial displacement, stress and strain distributions
+    return _rad_tor_vert_stress_radial_distribution(
+        nlayers,
+        n_radial_array,
+        nonslip_layer,
+        a_vec_solution,
+        rad,
+        f_lin_fac,
+        f_rec_fac,
+        ey_bar_t,
+        ey_bar_z,
+        nu_bar_t,
+        nu_bar_tz,
+        nu_bar_zt,
+        m_ext,
+        m_tot,
+    )
 
-    a_vec_layer[:] = a_vec_solution[:]
-    for ii in range(nlayers - 1, -1, -1):
+
+@jax.jit
+def _rad_tor_vert_stress_radial_distribution(
+    nlayers,
+    n_radial_array,
+    nonslip_layer,
+    a_vec_solution,
+    rad,
+    f_lin_fac,
+    f_rec_fac,
+    ey_bar_t,
+    ey_bar_z,
+    nu_bar_t,
+    nu_bar_tz,
+    nu_bar_zt,
+    m_ext,
+    m_tot,
+):
+    # Radial/toroidal/vertical stress radial distribution
+    # Radial displacement, stress and strain distributions
+    sigr = jnp.zeros((n_radial_array * nlayers,))
+    # Stress distribution in the radial direction (r) [Pa]
+
+    sigt = jnp.zeros((n_radial_array * nlayers,))
+    # Stress distribution in the toroidal direction (t) [Pa]
+
+    sigz = jnp.zeros((n_radial_array * nlayers,))
+    # Stress distribution in the vertical direction (z)
+
+    str_r = jnp.zeros((n_radial_array * nlayers,))
+    # Strain distribution in the radial direction (r)
+
+    str_t = jnp.zeros((n_radial_array * nlayers,))
+    # Strain distribution in the toroidal direction (t)
+
+    str_z = jnp.zeros((n_radial_array * nlayers,))
+    # Uniform strain in the vertical direction (z)
+
+    r_deflect = jnp.zeros((n_radial_array * nlayers,))
+    # Radial displacement radial distribution [m]
+
+    rradius = jnp.zeros((n_radial_array * nlayers,))
+    # Radius array [m]
+    a_vec_layer = a_vec_solution.copy()
+    for ii in reversed(range(nlayers)):
         a_layer = a_vec_layer[0]
         b_layer = a_vec_layer[1]
 
         dradius = (rad[ii + 1] - rad[ii]) / (n_radial_array - 1)
+        jj = slice(ii * n_radial_array, (ii + 1) * n_radial_array)
+        rradius[jj] = rad[ii] + dradius * (jj - (n_radial_array * ii))
 
-        for jj in range(ii * n_radial_array, (ii + 1) * n_radial_array):
-            rradius[jj] = rad[ii] + dradius * (jj - (n_radial_array * ii))
+        f_int_a_plot = 0.5 * f_lin_fac[ii] * (
+            rad[ii + 1] ** 2 - rradius[jj] ** 2
+        ) + f_rec_fac[ii] * jnp.log(rad[ii + 1] / (rradius[jj]))
+        f_int_b_plot = 0.25 * f_lin_fac[ii] * (
+            rad[ii + 1] ** 4 - rradius[jj] ** 4
+        ) + 0.5 * f_rec_fac[ii] * (rad[ii + 1] ** 2 - rradius[jj] ** 2)
+        a_plot = a_layer - 0.5 / ey_bar_t[ii] * f_int_a_plot
+        b_plot = b_layer + 0.5 / ey_bar_t[ii] * f_int_b_plot
 
-            f_int_a_plot = 0.5 * f_lin_fac[ii] * (
-                rad[ii + 1] ** 2 - rradius[jj] ** 2
-            ) + f_rec_fac[ii] * np.log(rad[ii + 1] / (rradius[jj]))
-            f_int_b_plot = 0.25 * f_lin_fac[ii] * (
-                rad[ii + 1] ** 4 - rradius[jj] ** 4
-            ) + 0.5 * f_rec_fac[ii] * (rad[ii + 1] ** 2 - rradius[jj] ** 2)
-            a_plot = a_layer - 0.5 / ey_bar_t[ii] * f_int_a_plot
-            b_plot = b_layer + 0.5 / ey_bar_t[ii] * f_int_b_plot
+        # Radial displacement
+        r_deflect[jj] = a_plot * rradius[jj] + b_plot / rradius[jj]
 
-            # Radial displacement
-            r_deflect[jj] = a_plot * rradius[jj] + b_plot / rradius[jj]
+        # Radial, Azimuthal and Axial strain
+        str_r[jj] = a_plot - b_plot / rradius[jj] ** 2
+        str_t[jj] = a_plot + b_plot / rradius[jj] ** 2
+        str_z[jj] = jnp.where(
+            ii < nonslip_layer - 1, a_vec_solution[4], a_vec_solution[2]
+        )
 
-            # Radial strain
-            str_r[jj] = a_plot - b_plot / rradius[jj] ** 2
-            # Azimuthal strain
-            str_t[jj] = a_plot + b_plot / rradius[jj] ** 2
-            # Axial strain
-            if ii < nonslip_layer - 1:
-                str_z[jj] = a_vec_solution[4]
-            else:
-                str_z[jj] = a_vec_solution[2]
+        # Radial, Aximuthal and Axial stress
+        nbzt_strz = nu_bar_zt[ii] * str_z[jj]
+        sigr[jj] = ey_bar_t[ii] * (str_r[jj] + (nu_bar_t[ii] * str_t[jj]) + nbzt_strz)
+        sigt[jj] = ey_bar_t[ii] * (str_t[jj] + (nu_bar_t[ii] * str_r[jj]) + nbzt_strz)
+        sigz[jj] = ey_bar_z[ii] * (str_z[jj] + (nu_bar_tz[ii] * (str_r[jj] + str_t[jj])))
 
-            # Radial stress
-            sigr[jj] = ey_bar_t[ii] * (
-                str_r[jj] + (nu_bar_t[ii] * str_t[jj]) + (nu_bar_zt[ii] * str_z[jj])
-            )
-            # Aximuthal stress
-            sigt[jj] = ey_bar_t[ii] * (
-                str_t[jj] + (nu_bar_t[ii] * str_r[jj]) + (nu_bar_zt[ii] * str_z[jj])
-            )
-            # Axial stress
-            sigz[jj] = ey_bar_z[ii] * (
-                str_z[jj] + (nu_bar_tz[ii] * (str_r[jj] + str_t[jj]))
-            )
-
-        a_vec_layer = np.ascontiguousarray(m_tot[:, :, ii]) @ a_vec_solution
-        a_vec_layer = np.ascontiguousarray(m_ext[:, :, ii]) @ a_vec_layer
-    # ------
-
+        a_vec_layer = m_ext[:, :, ii] @ (m_tot[:, :, ii] @ a_vec_solution)
     return rradius, sigr, sigt, sigz, str_r, str_t, str_z, r_deflect
 
 
@@ -4924,34 +5101,34 @@ def plane_stress(nu, rad, ey, j, nlayers, n_radial_array):
     n_radial_array :
 
     """
-    alpha = np.zeros((nlayers,))
-    beta = np.zeros((nlayers,))
+    alpha = jnp.zeros((nlayers,))
+    beta = jnp.zeros((nlayers,))
     # Lorentz body force parametres
 
-    area = np.zeros((nlayers,))
+    area = jnp.zeros((nlayers,))
     # Layer area
 
-    aa = np.zeros((2 * nlayers, 2 * nlayers))
+    aa = jnp.zeros((2 * nlayers, 2 * nlayers))
     # Matrix encoding the integration constant cc coeficients
 
-    bb = np.zeros((2 * nlayers,))
+    bb = jnp.zeros((2 * nlayers,))
     # Vector encoding the alpha/beta (lorentz forces) contribution
 
-    cc = np.zeros((2 * nlayers,))
-    c1 = np.zeros((nlayers,))
-    c2 = np.zeros((nlayers,))
+    cc = jnp.zeros((2 * nlayers,))
+    c1 = jnp.zeros((nlayers,))
+    c2 = jnp.zeros((nlayers,))
     # Integration constants vector (solution)
 
-    rradius = np.zeros((nlayers * n_radial_array,))
+    rradius = jnp.zeros((nlayers * n_radial_array,))
     # Radius array [m]
 
-    sigr = np.zeros((nlayers * n_radial_array,))
+    sigr = jnp.zeros((nlayers * n_radial_array,))
     # Radial stress radial distribution [Pa]
 
-    sigt = np.zeros((nlayers * n_radial_array,))
+    sigt = jnp.zeros((nlayers * n_radial_array,))
     # Toroidal stress radial distribution [Pa]
 
-    r_deflect = np.zeros((nlayers * n_radial_array,))
+    r_deflect = jnp.zeros((nlayers * n_radial_array,))
     # Radial deflection (displacement) radial distribution [m]
 
     kk = ey / (1 - nu**2)
@@ -4965,12 +5142,12 @@ def plane_stress(nu, rad, ey, j, nlayers, n_radial_array):
             0.5
             * constants.RMU0
             * j[ii]
-            * (inner_layer_curr - np.pi * j[ii] * rad[ii] ** 2)
-            / (np.pi * kk[ii])
+            * (inner_layer_curr - jnp.pi * j[ii] * rad[ii] ** 2)
+            / (jnp.pi * kk[ii])
         )
 
         # Layer area
-        area[ii] = np.pi * (rad[ii + 1] ** 2 - rad[ii] ** 2)
+        area[ii] = jnp.pi * (rad[ii + 1] ** 2 - rad[ii] ** 2)
 
         # Total current carried by the inners layers
         inner_layer_curr += area[ii] * j[ii]
@@ -5011,7 +5188,7 @@ def plane_stress(nu, rad, ey, j, nlayers, n_radial_array):
     # Null radial stress at R(1)
     bb[0] = -kk[0] * (
         0.125 * alpha[0] * (3.0 + nu[0]) * rad[0] ** 2
-        + 0.5 * beta[0] * (1.0 + (1.0 + nu[0]) * np.log(rad[0]))
+        + 0.5 * beta[0] * (1.0 + (1.0 + nu[0]) * jnp.log(rad[0]))
     )
 
     # Inter-layer boundary conditions
@@ -5020,18 +5197,18 @@ def plane_stress(nu, rad, ey, j, nlayers, n_radial_array):
             # Continuous radial normal stress at R[ii+1]
             bb[2 * ii + 1] = -kk[ii] * (
                 0.125 * alpha[ii] * (3.0 + nu[ii]) * rad[ii + 1] ** 2
-                + 0.5 * beta[ii] * (1.0 + (1.0 + nu[ii]) * np.log(rad[ii + 1]))
+                + 0.5 * beta[ii] * (1.0 + (1.0 + nu[ii]) * jnp.log(rad[ii + 1]))
             ) + kk[ii + 1] * (
                 0.125 * alpha[ii + 1] * (3.0 + nu[ii + 1]) * rad[ii + 1] ** 2
-                + 0.5 * beta[ii + 1] * (1.0 + (1.0 + nu[ii + 1]) * np.log(rad[ii + 1]))
+                + 0.5 * beta[ii + 1] * (1.0 + (1.0 + nu[ii + 1]) * jnp.log(rad[ii + 1]))
             )
 
             # Continuous displacement at R(ii+1)
             bb[2 * ii + 2] = (
                 -0.125 * alpha[ii] * rad[ii + 1] ** 3
-                - 0.5 * beta[ii] * rad[ii + 1] * np.log(rad[ii + 1])
+                - 0.5 * beta[ii] * rad[ii + 1] * jnp.log(rad[ii + 1])
                 + 0.125 * alpha[ii + 1] * rad[ii + 1] ** 3
-                + 0.5 * beta[ii + 1] * rad[ii + 1] * np.log(rad[ii + 1])
+                + 0.5 * beta[ii + 1] * rad[ii + 1] * jnp.log(rad[ii + 1])
             )
 
     # Null radial stress at R(nlayers+1)
@@ -5039,7 +5216,7 @@ def plane_stress(nu, rad, ey, j, nlayers, n_radial_array):
         0.125 * alpha[nlayers - 1] * (3.0 + nu[nlayers - 1]) * rad[nlayers] ** 2
         + 0.5
         * beta[nlayers - 1]
-        * (1.0 + (1.0 + nu[nlayers - 1]) * np.log(rad[nlayers]))
+        * (1.0 + (1.0 + nu[nlayers - 1]) * jnp.log(rad[nlayers]))
     )
     # ***
 
@@ -5055,23 +5232,22 @@ def plane_stress(nu, rad, ey, j, nlayers, n_radial_array):
     # instead.
     # https://github.com/ukaea/PROCESS/issues/3027
     # https://github.com/scipy/scipy/issues/23639
-    with numba.objmode(cc="float64[:]"):
-        # These matrices can often end up being very ill-conditioned which can lead
-        # to numerical instability when solving below.
-        # Scaling the matrix can help reduce numerical instability by reducing the
-        # condition of matrix. Here, we scale aa such that the largest element on a
-        # given row is 1.0. This does not change the solution provided each element of
-        # a given row is scaled by the same scalar and the corresponding entry in bb is
-        # also scaled the same amount. NOTE: this does not entirely solve the numerical
-        # instability and you can get above-floating point differences in the result
-        # of this function depending on system.
-        row_scale = np.max(np.abs(aa), axis=1)
-        # The transpose below ensures the scale is repeated along the row, not the
-        # column
-        aa /= np.broadcast_to(row_scale, aa.shape).T
-        bb /= row_scale
+    # These matrices can often end up being very ill-conditioned which can lead
+    # to numerical instability when solving below.
+    # Scaling the matrix can help reduce numerical instability by reducing the
+    # condition of matrix. Here, we scale aa such that the largest element on a
+    # given row is 1.0. This does not change the solution provided each element of
+    # a given row is scaled by the same scalar and the corresponding entry in bb is
+    # also scaled the same amount. NOTE: this does not entirely solve the numerical
+    # instability and you can get above-floating point differences in the result
+    # of this function depending on system.
+    row_scale = jnp.max(jnp.abs(aa), axis=1)
+    # The transpose below ensures the scale is repeated along the row, not the
+    # column
+    aa /= jnp.broadcast_to(row_scale, aa.shape).T
+    bb /= row_scale
 
-        cc = np.linalg.solve(aa, bb)
+    cc = jnp.linalg.solve(aa, bb)
 
     #  Multiply c by (-1) (John Last, internal CCFE memorandum, 21/05/2013)
     for ii in range(nlayers):
@@ -5094,7 +5270,7 @@ def plane_stress(nu, rad, ey, j, nlayers, n_radial_array):
                 (1.0 + nu[ii]) * c1[ii]
                 - ((1.0 - nu[ii]) * c2[ii]) / rad_c**2
                 + 0.125 * (3.0 + nu[ii]) * alpha[ii] * rad_c**2
-                + 0.5 * beta[ii] * (1.0 + (1.0 + nu[ii]) * np.log(rad_c))
+                + 0.5 * beta[ii] * (1.0 + (1.0 + nu[ii]) * jnp.log(rad_c))
             )
 
             # Radial stress radial distribution [Pa]
@@ -5102,7 +5278,7 @@ def plane_stress(nu, rad, ey, j, nlayers, n_radial_array):
                 (1.0 + nu[ii]) * c1[ii]
                 + (1.0 - nu[ii]) * c2[ii] / rad_c**2
                 + 0.125 * (1.0 + 3.0 * nu[ii]) * alpha[ii] * rad_c**2
-                + 0.5 * beta[ii] * (nu[ii] + (1.0 + nu[ii]) * np.log(rad_c))
+                + 0.5 * beta[ii] * (nu[ii] + (1.0 + nu[ii]) * jnp.log(rad_c))
             )
 
             #  Deflection [m]
@@ -5110,7 +5286,7 @@ def plane_stress(nu, rad, ey, j, nlayers, n_radial_array):
                 c1[ii] * rad_c
                 + c2[ii] / rad_c
                 + 0.125 * alpha[ii] * rad_c**3
-                + 0.5 * beta[ii] * rad_c * np.log(rad_c)
+                + 0.5 * beta[ii] * rad_c * jnp.log(rad_c)
             )
 
     return sigr, sigt, r_deflect, rradius
@@ -5204,9 +5380,9 @@ def eyoung_t_nested_squares(n, eyoung_j_in, l_in, poisson_j_perp_in):
     poisson_j_perp_in :
 
     """
-    eyoung_j_working = np.zeros((n,))
-    l_working = np.zeros((n,))
-    poisson_j_perp_working = np.zeros((n,))
+    eyoung_j_working = jnp.zeros((n,))
+    l_working = jnp.zeros((n,))
+    poisson_j_perp_working = jnp.zeros((n,))
 
     # First member
     eyoung_j_working[0] = eyoung_j_in[0]
@@ -5234,7 +5410,7 @@ def eyoung_t_nested_squares(n, eyoung_j_in, l_in, poisson_j_perp_in):
             )
 
     # Find stiffest leg
-    eyoung_stiffest = max(eyoung_j_working)
+    eyoung_stiffest = jnp.max(eyoung_j_working)
 
     eyoung_j_out = 0
     l_out = 0
@@ -5320,6 +5496,6 @@ def eyoung_series(eyoung_j_1, l_1, poisson_j_perp_1, eyoung_j_2, l_2, poisson_j_
         eyoung_j_3 = (l_1 + l_2) / (l_1 / eyoung_j_1 + l_2 / eyoung_j_2)
         l_3 = l_1 + l_2
 
-    poisson_j_perp_3 = np.array(poisson_j_perp_3)
+    poisson_j_perp_3 = jnp.array(poisson_j_perp_3)
 
     return eyoung_j_3, l_3, poisson_j_perp_3

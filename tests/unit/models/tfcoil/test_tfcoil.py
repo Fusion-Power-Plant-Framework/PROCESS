@@ -29,9 +29,9 @@ def tfcoil(process_models):
     ("temperature", "expected_density"),
     [(24.6, 130.02434313053487), (30.2, 113.09539723009078), (43.6, 85.26924709595201)],
 )
-def test_he_density(temperature: float, expected_density: float, tfcoil):
+def test_he_density(temperature: float, expected_density: float):
     """Tests `he_density` subroutine."""
-    density = tfcoil.he_density(temperature)
+    density = tfcoil_module.he_density(temperature)
 
     assert pytest.approx(density) == expected_density
 
@@ -40,10 +40,10 @@ def test_he_density(temperature: float, expected_density: float, tfcoil):
     ("temperature", "expected_cp"),
     [(24.6, 5674.909063980127), (30.2, 5798.42049712345), (43.6, 5673.218322000001)],
 )
-def test_he_cp(temperature, expected_cp, tfcoil):
+def test_he_cp(temperature, expected_cp):
     """Tests `he_cp` subroutine."""
 
-    cp = tfcoil.he_cp(temperature)
+    cp = tfcoil_module.he_cp(temperature)
 
     assert pytest.approx(cp) == expected_cp
 
@@ -158,22 +158,19 @@ def test_cntrpst(cntrpst_asset, monkeypatch, reinitialise_error_module, tfcoil):
     tfcoil.cntrpst()
 
     # appears to be the same for all cases?
-    assert (
-        pytest.approx(tfcoil.data.tfcoil.n_cp_coolant_channels_total) == 203718.3271576
+    assert tfcoil.data.tfcoil.n_cp_coolant_channels_total == pytest.approx(
+        203718.3271576
     )
 
-    assert (
-        pytest.approx(tfcoil.data.tfcoil.dtemp_cp_coolant, abs=1e-8)
-        == cntrpst_asset.expected_dtiocool
+    assert tfcoil.data.tfcoil.dtemp_cp_coolant == pytest.approx(
+        cntrpst_asset.expected_dtiocool, abs=1e-8
     )
-    assert pytest.approx(tfcoil.data.tfcoil.tcpav2) == cntrpst_asset.expected_tcpav2
-    assert (
-        pytest.approx(tfcoil.data.tfcoil.temp_cp_peak)
-        == cntrpst_asset.expected_temp_cp_peak
+    assert tfcoil.data.tfcoil.tcpav2 == pytest.approx(cntrpst_asset.expected_tcpav2)
+    assert tfcoil.data.tfcoil.temp_cp_peak == pytest.approx(
+        cntrpst_asset.expected_temp_cp_peak
     )
-    assert (
-        pytest.approx(tfcoil.data.tfcoil.p_cp_coolant_pump_elec)
-        == cntrpst_asset.expected_ppump
+    assert tfcoil.data.tfcoil.p_cp_coolant_pump_elec == pytest.approx(
+        cntrpst_asset.expected_ppump
     )
 
 
@@ -333,7 +330,7 @@ def test_tf_current(
     expected,
 ):
     """Test the tf_current method."""
-    result = tfcoil.tf_current(
+    result = tfcoil_module.tf_current(
         n_tf_coils,
         b_plasma_toroidal_on_axis,
         rmajor,
@@ -351,7 +348,7 @@ def test_tf_current(
     ],
     ids=["johndcook", "baseline_2018"],
 )
-def test_circumference(a: float, b: float, expected_circumference, tfcoil):
+def test_circumference(a: float, b: float, expected_circumference):
     """Unit test for the sctfcoil circumference routine.
 
     This unit test uses values from an external blog referenced in the
@@ -368,10 +365,8 @@ def test_circumference(a: float, b: float, expected_circumference, tfcoil):
         the value of b ...(y/b)^2...  in the formula of an ellipse
     expected_circumference:
         the expected result of the routine given inputs a and b
-    tfcoil:
-        initialised SuperconductingTFCoil object
     """
-    assert tfcoil.circumference(a, b) == pytest.approx(expected_circumference)
+    assert tfcoil_module.circumference(a, b) == pytest.approx(expected_circumference)
 
 
 class TfFieldAndForceParam(NamedTuple):
@@ -1934,7 +1929,7 @@ def test_tf_stored_magnetic_energy(
     expected_single,
     tfcoil,
 ):
-    result = tfcoil.tf_stored_magnetic_energy(
+    result = tfcoil_module.tf_stored_magnetic_energy(
         ind_tf_coil=ind_tf_coil, c_tf_total=c_tf_total, n_tf_coils=n_tf_coils
     )
     assert pytest.approx(result[0]) == expected_total
