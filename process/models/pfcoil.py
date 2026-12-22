@@ -5688,7 +5688,6 @@ def fixb(
     return np.concatenate([brw, bzw, np.zeros(lrow1 - 2 * npts)], axis=None)
 
 
-@numba.njit(cache=True)
 def mtrx(
     lrow1: int,
     lcol1: int,
@@ -5752,15 +5751,33 @@ def mtrx(
         Actual number of rows to use, work array, work array,
         Coordinates of conductor loops [m], Coordinates of conductor loops [m],
         Currents in conductor loops [A], Mutual inductances [H].
+
+    Raises
+    ------
+    ProcessValueError
+        If there is not enough space in the bvec array
     """
     bvec = np.zeros(lrow1)
     gmat = np.zeros((lrow1, lcol1))
     cc = np.ones(n_pf_coils_in_group_max)
 
-    for i in range(npts):
-        bvec[i] = brin[i] - bfix[i]
-        bvec[i + npts] = bzin[i] - bfix[i + npts]
+    nrws = 2 * npts + n_pf_coil_groups
 
+    if lrow1 < nrws:
+        raise ProcessValueError(
+            "Not enough space in bvec for constraints", size=lrow1, required=nrws
+        )
+
+    bvec = np.concatenate(
+        [
+            brin[:npts] - bfix[:npts],
+            bzin[:npts] - bfix[npts : 2 * npts],
+            np.zeros(lrow1 - 2 * npts),
+        ],
+        axis=None,
+    )
+
+    for i in range(npts):
         for j in range(n_pf_coil_groups):
             nc = n_pf_coils_in_group[j]
 
@@ -5772,19 +5789,9 @@ def mtrx(
                 z_test_point=zpts[i],
             )
 
-    # Add constraint equations
-    nrws = 2 * npts
-
-    bvec[nrws : nrws + n_pf_coil_groups] = 0.0
     np.fill_diagonal(
-        gmat[nrws : nrws + n_pf_coil_groups, :n_pf_coil_groups],
+        gmat[2 * npts : nrws, :n_pf_coil_groups],
         n_pf_coils_in_group[:n_pf_coil_groups] * alfa,
     )
-
-    nrws = 2 * npts + n_pf_coil_groups
-
-    # numba doesn't like np.zeros(..., order="F") so this acts as a work
-    # around to that missing signature
-    gmat = np.asfortranarray(gmat)
 
     return nrws, gmat, bvec
