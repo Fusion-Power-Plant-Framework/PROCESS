@@ -5555,9 +5555,9 @@ def calculate_b_field_at_point(
 
     #  Sum fields, flux
 
-    b_test_point_radial = np.sum(brx)
-    b_test_point_vertical = np.sum(bzx)
-    web_test_point_poloidal = np.sum(ind_mutual_array * c_current_loop)
+    b_test_point_radial = np.sum(brx, axis=0)
+    b_test_point_vertical = np.sum(bzx, axis=0)
+    web_test_point_poloidal = np.sum(ind_mutual_array * c_current_loop, axis=0)
 
     return (
         ind_mutual_array,
@@ -5634,7 +5634,6 @@ def rsid(
     return brssq, brnrm, bzssq, bznrm, ssq
 
 
-@numba.njit(cache=True)
 def fixb(
     lrow1: int,
     npts: int,
@@ -5675,25 +5674,18 @@ def fixb(
     :
         Fields at data points [T].
     """
-    bfix = np.zeros(lrow1)
-
     if nfix <= 0:
-        return bfix
+        return np.zeros(lrow1)
 
-    for i in range(npts):
-        # calculate_b_field_at_point() only operates correctly on nfix slices of array
-        # arguments, not entire arrays
-        _, brw, bzw, _ = calculate_b_field_at_point(
-            r_current_loop=rfix[:nfix],
-            z_current_loop=zfix[:nfix],
-            c_current_loop=cfix[:nfix],
-            r_test_point=rpts[i],
-            z_test_point=zpts[i],
-        )
-        bfix[i] = brw
-        bfix[npts + i] = bzw
+    _, brw, bzw, _ = calculate_b_field_at_point(
+        r_current_loop=rfix[:nfix, np.newaxis],
+        z_current_loop=zfix[:nfix, np.newaxis],
+        c_current_loop=cfix[:nfix, np.newaxis],
+        r_test_point=rpts[np.newaxis, :npts],
+        z_test_point=zpts[np.newaxis, :npts],
+    )
 
-    return bfix
+    return np.concatenate([brw, bzw, np.zeros(lrow1 - 2 * npts)], axis=None)
 
 
 @numba.njit(cache=True)
