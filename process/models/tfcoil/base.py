@@ -4486,6 +4486,7 @@ def tf_current(
     return b_tf_inboard_peak_symmetric, c_tf_total, c_tf_coil, j_tf_coil_full_area
 
 
+@jax.jit
 def tf_stored_magnetic_energy(
     ind_tf_coil: float, c_tf_total: float, n_tf_coils: int
 ) -> tuple[float, float, float]:
@@ -4533,6 +4534,7 @@ def tf_stored_magnetic_energy(
     )
 
 
+@jax.jit
 def circumference(aaa: float, bbb: float) -> float:
     """Calculate ellipse arc circumference using Ramanujan approximation (m)
     See https://www.johndcook.com/blog/2013/05/05/ramanujan-circumference-ellipse/
@@ -4556,6 +4558,7 @@ def circumference(aaa: float, bbb: float) -> float:
     return jnp.pi * (aaa + bbb) * (1.0 + (3.0 * hh) / (10.0 + jnp.sqrt(4.0 - 3.0 * hh)))
 
 
+@jax.jit
 def _inboard_case_width(
     r_tf_inboard_out: float,
     rad_tf_coil_inboard_toroidal_half: float,
@@ -4568,16 +4571,19 @@ def _inboard_case_width(
     )
 
 
+@jax.jit
 def _inboard_case_corner(r_tf_inboard_in: float, tan_theta_coil: float) -> float:
     """Return the corner coordinate at the inner radius [m]."""
     return r_tf_inboard_in * tan_theta_coil
 
 
+@jax.jit
 def _outboard_case_corner(tfocrn: float, wbtf: float) -> float:
     """Return the opposite corner coordinate [m]."""
     return tfocrn + wbtf
 
 
+@jax.jit
 def _tf_cryo_area(
     len_tf_coil: float, r_tf_inboard_mid: float, r_tf_outboard_mid: float
 ) -> float:
@@ -5218,7 +5224,6 @@ def plane_stress(nu, rad, ey, j, nlayers, n_radial_array):
         * beta[nlayers - 1]
         * (1.0 + (1.0 + nu[nlayers - 1]) * jnp.log(rad[nlayers]))
     )
-    # ***
 
     #  Find solution vector cc
     # ***
@@ -5250,15 +5255,11 @@ def plane_stress(nu, rad, ey, j, nlayers, n_radial_array):
     cc = jnp.linalg.solve(aa, bb)
 
     #  Multiply c by (-1) (John Last, internal CCFE memorandum, 21/05/2013)
-    for ii in range(nlayers):
-        c1[ii] = cc[2 * ii]
-        c2[ii] = cc[2 * ii + 1]
-    # ***
-    # ------
+    ii = jnp.arange(nlayers)
+    c1[ii] = cc[2 * ii]
+    c2[ii] = cc[2 * ii + 1]
 
     # Radial/toroidal/vertical stress radial distribution
-    # ------
-
     for ii in range(nlayers):
         dradius = (rad[ii + 1] - rad[ii]) / n_radial_array
         for jj in range(ii * n_radial_array, (ii + 1) * n_radial_array):
