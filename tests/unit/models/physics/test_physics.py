@@ -5,9 +5,9 @@ from typing import Any, NamedTuple
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from jax.errors import JaxRuntimeError
 
 from process.core import constants
-from process.core.exceptions import ProcessValueError
 from process.data_structure.physics_variables import (
     ConfinementRadiationLossModel,
     ConfinementTimeModel,
@@ -529,7 +529,7 @@ def test_bootstrap_fraction_sauter(bootstrapfractionsauterparam, monkeypatch, ph
     )
 
 
-def test_sauter_collisionalities_match_paper(physics):
+def test_sauter_collisionalities_match_paper():
     radial_elements = jnp.array([2, 3])
     ne = jnp.array([10.0, 10.0, 4.0, 2.0]) * 1.0e19
     ni = jnp.array([10.0, 10.0, 3.0, 1.0]) * 1.0e19
@@ -631,7 +631,7 @@ def test_sauter_collisionality_rejects_invalid_inputs(species, bad_input):
             jnp.ones(3),
             density,
         )
-    with pytest.raises(ProcessValueError, match="positive and finite"):
+    with pytest.raises(JaxRuntimeError, match="positive and finite"):
         method(*args)
 
 
@@ -761,14 +761,14 @@ def test_sauter_elliptical_surfaces(kappa, q0, q95, rmajor):
             -pressure_gradient * geometry / ((1 + pitch**2) * effective_field),
         )
 
-    with pytest.raises(ProcessValueError, match="r_horizontal < rmajor"):
+    with pytest.raises(JaxRuntimeError, match="r_horizontal < rmajor"):
         bootstrap_current.bootstrap_fraction_sauter(**{
             **kwargs,
             "rmajor": kwargs["rminor"],
         })
-    with pytest.raises(ProcessValueError, match="finite, positive minor radius"):
+    with pytest.raises(JaxRuntimeError, match="finite, positive minor radius"):
         bootstrap_current.bootstrap_fraction_sauter(**{**kwargs, "rminor": 0.0})
-    with pytest.raises(ProcessValueError, match="finite, positive plasma area"):
+    with pytest.raises(JaxRuntimeError, match="finite, positive plasma area"):
         bootstrap_current.bootstrap_fraction_sauter(**{
             **kwargs,
             "a_plasma_poloidal": -1.0,
@@ -776,12 +776,12 @@ def test_sauter_elliptical_surfaces(kappa, q0, q95, rmajor):
 
     for parameter in ("q0", "q95"):
         for invalid in (0.0, -1.0, jnp.nan, jnp.inf):
-            with pytest.raises(ProcessValueError, match=r"safety factors.*positive"):
+            with pytest.raises(JaxRuntimeError, match=r"safety factors.*positive"):
                 bootstrap_current.bootstrap_fraction_sauter(**{
                     **kwargs,
                     parameter: invalid,
                 })
-    with pytest.raises(ProcessValueError, match=r"safety factor profile.*positive"):
+    with pytest.raises(JaxRuntimeError, match=r"safety factor profile.*positive"):
         bootstrap_current.bootstrap_fraction_sauter(**{
             **kwargs,
             "q0": 3.0,

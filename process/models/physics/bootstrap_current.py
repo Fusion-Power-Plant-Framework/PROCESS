@@ -1562,19 +1562,6 @@ class SauterBootstrapCurrentParams:
     "Square root of inverse aspect ratio (√ε) [-]"
 
 
-def _sauter_error(rmajor, rminor, a_plasma_poloidal):
-    def _raise(rmajor, rminor, a_plasma_poloidal):
-        raise ProcessValueError(
-            "Sauter elliptical surfaces require 0 <= r_horizontal < rmajor "
-            "and a finite, positive rmajor",
-            rmajor=rmajor,
-            rminor=rminor,
-            a_plasma_poloidal=a_plasma_poloidal,
-        )
-
-    jax.debug.callback(_raise, rmajor, rminor, a_plasma_poloidal)
-
-
 @jax.jit
 def _sauter_geometry(
     a_plasma_poloidal: float, rminor: float, rmajor: float, roa: jnp.ndarray
@@ -1647,7 +1634,7 @@ def _sauter_density_and_charge_profiles(
 
     # Flat effective charge profile assumed
     n_charge_plasma_effective_profile = jnp.full_like(
-        temp_plasma_ion_profile_kev, n_charge_plasma_effective_vol_avg
+        temp_plasma_ion_profile_kev, n_charge_plasma_effective_vol_avg, dtype=float
     )
     return (
         nd_plasma_electron_profile,
@@ -1968,18 +1955,19 @@ def _electron_collisionality_sauter(
     axisymmetric equilibria and arbitrary collisionality regime.
     Phys. Plasmas 1 July 1999; 6 (7): 2834-2839. https://doi.org/10.1063/1.873240
     """  # noqa: RUF002
-    selected = radial_elements - 1
-    ne_si = nd_plasma_electron_profile[selected]
-    temp_plasma_electron_profile_ev = temp_plasma_electron_profile_kev[selected] * 1.0e3
-    inverse_q_selected = inverse_q[selected]
+    ne_si = nd_plasma_electron_profile[radial_elements - 1]
+    temp_plasma_electron_profile_ev = (
+        temp_plasma_electron_profile_kev[radial_elements - 1] * 1.0e3
+    )
+    inverse_q_selected = inverse_q[radial_elements - 1]
 
     lax.cond(
         _sauter_input_invalid(ne_si)
         | _sauter_input_invalid(temp_plasma_electron_profile_ev)
         | _sauter_input_invalid(inverse_q_selected)
         | _sauter_input_invalid(rmajor)
-        | _sauter_input_invalid(n_charge_plasma_effective[selected])
-        | _sauter_input_invalid(sqrt_inverse_aspect[selected]),
+        | _sauter_input_invalid(n_charge_plasma_effective[radial_elements - 1])
+        | _sauter_input_invalid(sqrt_inverse_aspect[radial_elements - 1]),
         raise_error_from_jax(
             "Sauter electron collisionality inputs must be positive and finite."
         ),
@@ -1992,12 +1980,12 @@ def _electron_collisionality_sauter(
         6.921e-18
         * rmajor
         * ne_si
-        * n_charge_plasma_effective[selected]
+        * n_charge_plasma_effective[radial_elements - 1]
         * log_lambda_e
         / (
             inverse_q_selected
             * temp_plasma_electron_profile_ev**2
-            * sqrt_inverse_aspect[selected] ** 3
+            * sqrt_inverse_aspect[radial_elements - 1] ** 3
         )
     )
 
