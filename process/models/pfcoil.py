@@ -1370,7 +1370,7 @@ class PFCoil(Model):
                             pcls0[ccount] - 1, 0
                         ]
                     )
-                    zcls0 = zcls0.at[ccount, 0].set(
+                    zcls0 = zcls0.at[ccount, 1].set(
                         self.data.pf_coil.z_pf_coil_middle_group_array[
                             pcls0[ccount] - 1, 1
                         ]
@@ -1846,7 +1846,22 @@ class PFCoil(Model):
 
         # Plasma wave form
         self.data.pf_coil.c_pf_coil_turn = self.data.pf_coil.c_pf_coil_turn.at[
-            self.data.pf_coil.n_pf_cs_plasma_circuits - 1, 0:5
+            self.data.pf_coil.n_pf_cs_plasma_circuits - 1, 0
+        ].set(0.0)
+        self.data.pf_coil.c_pf_coil_turn = self.data.pf_coil.c_pf_coil_turn.at[
+            self.data.pf_coil.n_pf_cs_plasma_circuits - 1, 1
+        ].set(0.0)
+        self.data.pf_coil.c_pf_coil_turn = self.data.pf_coil.c_pf_coil_turn.at[
+            self.data.pf_coil.n_pf_cs_plasma_circuits - 1, 2
+        ].set(self.data.physics.plasma_current)
+        self.data.pf_coil.c_pf_coil_turn = self.data.pf_coil.c_pf_coil_turn.at[
+            self.data.pf_coil.n_pf_cs_plasma_circuits - 1, 3
+        ].set(self.data.physics.plasma_current)
+        self.data.pf_coil.c_pf_coil_turn = self.data.pf_coil.c_pf_coil_turn.at[
+            self.data.pf_coil.n_pf_cs_plasma_circuits - 1, 4
+        ].set(self.data.physics.plasma_current)
+        self.data.pf_coil.c_pf_coil_turn = self.data.pf_coil.c_pf_coil_turn.at[
+            self.data.pf_coil.n_pf_cs_plasma_circuits - 1, 5
         ].set(0.0)
 
     def place_pf_above_cs(
@@ -2392,7 +2407,7 @@ class PFCoil(Model):
 
         pf_d = self.data.pf_coil
 
-        pf_d.ind_pf_cs_plasma_mutual = jnp.zeros_like(pf_d.ind_pf_cs_plasma_mutual)
+        pf_d.ind_pf_cs_plasma_mutual = pf_d.ind_pf_cs_plasma_mutual.at[:, :].set(0.0)
 
         # Break Central Solenoid into noh segments
         #
