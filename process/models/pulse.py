@@ -4,7 +4,8 @@ import logging
 from dataclasses import dataclass, fields
 from typing import ClassVar
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.core import constants
 from process.core import process_output as po
@@ -14,6 +15,7 @@ from process.data_structure.pfcoil_variables import PFConductorModel
 logger = logging.getLogger(__name__)
 
 
+@jax.jit
 def _plasma_present(
     ramp_up: float, fusion_ramp: float, burn: float, ramp_down: float
 ) -> float:
@@ -21,6 +23,7 @@ def _plasma_present(
     return ramp_up + fusion_ramp + burn + ramp_down
 
 
+@jax.jit
 def _no_burn(
     precharge: float, ramp_up: float, ramp_down: float, dwell: float, fusion_ramp: float
 ) -> float:
@@ -28,11 +31,13 @@ def _no_burn(
     return precharge + ramp_up + ramp_down + dwell + fusion_ramp
 
 
+@jax.jit
 def _total_pulse_time(no_burn: float, burn: float) -> float:
     """Return the time including the burn phase (s)."""
     return no_burn + burn
 
 
+@jax.jit
 def _total_pulse_cumulative(
     precharge: float,
     ramp_up: float,
@@ -52,6 +57,7 @@ def _total_pulse_cumulative(
     return (t0, t1, t2, t3, t4, t5, t6)
 
 
+@jax.jit
 def _n_pf_active_points_intervals(n_pf_active_points_total: int) -> int:
     """Return the number of intervals between PF-active timing points."""
     return int(n_pf_active_points_total - 1)
@@ -174,49 +180,58 @@ class PulseTimings:
         return _n_pf_active_points_intervals(self.n_pf_active_points_total)
 
 
+@jax.jit
 def _cs_resistance(p_cs_resistive_flat_top: float, c_pf_cs_coil_peak_ma: float) -> float:
     """Return the resistive CS winding resistance (ohm) from power and current."""
     return p_cs_resistive_flat_top / (1.0e6 * c_pf_cs_coil_peak_ma) ** 2
 
 
+@jax.jit
 def _pf_bus_length(rmajor: float) -> float:
     """Estimate PF bus length [m] as eight major radii plus 140 m."""
     return 8.0 * rmajor + 140.0
 
 
+@jax.jit
 def _pf_bus_area(c_pf_coil_turn_peak_input: float) -> float:
     """Return the bus cross-sectional area (cm²) from peak turn current."""
     return abs(c_pf_coil_turn_peak_input) / 100.0
 
 
+@jax.jit
 def _pf_bus_resistance(rhopfbus: float, pfbusl: float, albusa: float) -> float:
     """Return PF bus resistance [ohm] as resistivity times length divided by area."""
     # The former factor of 1.5 is included in rhopfbus.
     return rhopfbus * pfbusl / (albusa / 10000)
 
 
+@jax.jit
 def _cs_source_voltage(vpfskv: float) -> float:
     """Return the CS power source emf in volts rather than kilovolts."""
     return vpfskv * 1.0e3
 
 
+@jax.jit
 def _max_plasma_current_rate(plasma_current: float) -> float:
     """Return the maximum rate of change of plasma current (A/s)."""
     # The rate depends on plasma current (formerly a constant 0.5e6 A/s).
     return 0.0455 * plasma_current
 
 
+@jax.jit
 def _ramp_up_numerator(loh: float, ioht1: float, ioht2: float) -> float:
     """Return the self-inductance times the change in CS turn current."""
     return loh * (ioht2 - ioht1)
 
 
+@jax.jit
 def _cs_series_resistance(r: float, n_pf_coil_turns: float, rho: float) -> float:
     """Return the combined CS winding and bus resistance (ohm)."""
     # The bus resistance does not depend on the number of turns.
     return r * n_pf_coil_turns + rho
 
 
+@jax.jit
 def _tohswg_kernel(
     ramp_numerator: float,
     ioht2: float,
@@ -229,18 +244,19 @@ def _tohswg_kernel(
     return ramp_numerator / (ioht2 * series_resistance - v + m * ipdot)
 
 
+@jax.jit
 def tohswg(
-    c_pf_coil_turn: np.ndarray,
+    c_pf_coil_turn: jnp.ndarray,
     n_cs_pf_coils: int,
     resistance: float,
     rmajor: float,
-    c_pf_coil_turn_peak_input: np.ndarray,
+    c_pf_coil_turn_peak_input: jnp.ndarray,
     rhopfbus: float,
     vpfskv: float,
-    ind_pf_cs_plasma_mutual: np.ndarray,
+    ind_pf_cs_plasma_mutual: jnp.ndarray,
     n_pf_cs_plasma_circuits: int,
     plasma_current: float,
-    n_pf_coil_turns: np.ndarray,
+    n_pf_coil_turns: jnp.ndarray,
 ) -> float:
     """Calculate the minimum plasma current ramp-up time for a pulsed reactor.
 
@@ -269,6 +285,7 @@ def tohswg(
     return _tohswg_kernel(ramp_numerator, ioht2, series_resistance, v, m, ipdot)
 
 
+@jax.jit
 def _burn_time(
     vs_cs_pf_total_burn: float,
     v_plasma_loop_burn: float,
