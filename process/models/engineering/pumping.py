@@ -6,7 +6,7 @@ from enum import IntEnum, unique
 from types import DynamicClassAttribute
 
 import jax
-import numpy as np
+import jax.numpy as jnp
 
 from process.core.coolprop_interface import FluidProperties
 from process.core.exceptions import ProcessValueError
@@ -387,7 +387,7 @@ def darcy_friction_haaland(
     bracket = (roughness_channel / dia_channel / 3.7) ** 1.11 + 6.9 / reynolds
 
     # Calculate Darcy friction factor
-    return (1.8 * np.log10(bracket)) ** (-2)
+    return (1.8 * jnp.log10(bracket)) ** (-2)
 
 
 @jax.jit
@@ -691,20 +691,24 @@ def gnielinski_heat_transfer_coefficient(
         )
     )
 
+    jax.debug.callback(_heat_transfer_checks, reynolds, pr, f)
+
+    return heat_transfer_coefficient
+
+
+def _heat_transfer_checks(reynolds, prandtl, darcy):
     # Check that Reynolds number is in valid range for the Gnielinski correlation
     if (reynolds <= 3000.0) or (reynolds > 5.0e6):
         logger.error("Reynolds number out of range [3e3-5000e3]: %s", reynolds)
 
     # Check that Prandtl number is in valid range for the Gnielinski correlation
-    if (pr < 0.5) or (pr > 2000.0):
-        logger.error("Prandtl number out of range [0.5-2000]: %s", pr)
+    if (prandtl < 0.5) or (prandtl > 2000.0):
+        logger.error("Prandtl number out of range [0.5-2000]: %s", prandtl)
 
     # Check that the Darcy friction factor is in valid range for the Gnielinski
     # correlation
-    if f <= 0.0:
-        logger.error("Negative Darcy friction factor (f): %s", f)
-
-    return heat_transfer_coefficient
+    if darcy <= 0.0:
+        logger.error("Negative Darcy friction factor (f): %s", darcy)
 
 
 @jax.jit
@@ -759,7 +763,7 @@ def gnielinski_heat_transfer_coefficient_kernel(
         (f / 8.0)
         * (reynolds - 1000.0)
         * pr
-        / (1 + 12.7 * np.sqrt(f / 8.0) * (pr ** (2 / 3) - 1.0))
+        / (1 + 12.7 * jnp.sqrt(f / 8.0) * (pr ** (2 / 3) - 1.0))
     )
 
     # Calculate the heat transfer coefficient  [W/m²K]
@@ -848,9 +852,9 @@ def elbow_coeff(
     if deg_pipe_elbow == 90:
         a = 1.0
     elif deg_pipe_elbow < 70:
-        a = 0.9 * np.sin(deg_pipe_elbow * np.pi / 180.0)
+        a = 0.9 * jnp.sin(deg_pipe_elbow * jnp.pi / 180.0)
     elif deg_pipe_elbow > 100:
-        a = 0.7 + (0.35 * np.sin((deg_pipe_elbow / 90.0) * (np.pi / 180.0)))
+        a = 0.7 + (0.35 * jnp.sin((deg_pipe_elbow / 90.0) * (jnp.pi / 180.0)))
     else:
         raise ProcessValueError(
             "No formula for 70 <= elbow angle(deg) <= 100, only 90 deg option available "
@@ -871,7 +875,7 @@ def elbow_coeff(
 
     # Friction
     xift = (
-        (np.pi / 180.0)
+        (jnp.pi / 180.0)
         * darcy_friction
         * (radius_pipe_elbow / dia_pipe)
         * deg_pipe_elbow
