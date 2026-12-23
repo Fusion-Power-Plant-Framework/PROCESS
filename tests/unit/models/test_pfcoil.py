@@ -929,8 +929,8 @@ class RsidParam(NamedTuple):
                     0.60130031192453681,
                     0.59665871121718372,
                 ]),
-                (74, 10),
-            ),
+                (10, 74),
+            ).T,
         )
     ],
 )
@@ -2802,8 +2802,8 @@ class EFCParam(NamedTuple):
                     17.000392357531304,
                     *jnp.zeros(6),
                 ]),
-                (10, 2),
-            ),
+                (2, 10),
+            ).T,
             z_pf_coil_middle_group_array=jnp.reshape(
                 jnp.array([
                     9.8904697261474404,
@@ -2815,8 +2815,8 @@ class EFCParam(NamedTuple):
                     -8.0730322580645151,
                     *jnp.zeros(6),
                 ]),
-                (10, 2),
-            ),
+                (2, 10),
+            ).T,
             alfa=5.0e-10,
             exp_ssq=4.208729e-4,
             exp_ccls=jnp.array([
@@ -2968,8 +2968,8 @@ class MTRXParam(NamedTuple):
                     4.9406564584124654e-324,
                     *jnp.zeros(7),
                 ]),
-                (10, 2),
-            ),
+                (2, 10),
+            ).T,
             z_pf_coil_middle_group_array=jnp.reshape(
                 jnp.array([
                     *jnp.zeros(3),
@@ -2977,8 +2977,8 @@ class MTRXParam(NamedTuple):
                     -8.0730322580645151,
                     *jnp.zeros(15),
                 ]),
-                (10, 2),
-            ),
+                (2, 10),
+            ).T,
             alfa=5.0e-10,
             bfix=jnp.array([
                 -4.163336342344337e-17,

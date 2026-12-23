@@ -15,6 +15,8 @@ import copy
 import sys
 from re import sub
 
+import jax
+
 from process.core.data_structure import obsolete_vars as ov
 from process.core.data_structure.dicts import get_dicts
 from process.core.exceptions import ProcessValidationError
@@ -1435,7 +1437,17 @@ class InDat:
             self.add_duplicate_variable(f"{name}({fortran_index})")
 
         # Now we are sure that the Python list index exists, set its value
-        self.data[name].value[index] = ast.literal_eval(fortran_python_scientific(value))
+        if isinstance(self.data[name].value, jax.Array):
+            self.data[name].value = (
+                self
+                .data[name]
+                .value.at[index]
+                .set(ast.literal_eval(fortran_python_scientific(value)))
+            )
+        else:
+            self.data[name].value[index] = ast.literal_eval(
+                fortran_python_scientific(value)
+            )
 
     def add_duplicate_variable(self, name):
         """Records duplicate variables in the input file.

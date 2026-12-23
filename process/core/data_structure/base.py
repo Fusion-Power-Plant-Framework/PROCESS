@@ -12,6 +12,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import get_type_hints
 
+import jax
 import numpy as np
 
 import process
@@ -363,7 +364,7 @@ class DataStructure:
         # If the variable value (after the = sign) contains a ',' or is a list (len > 0)
         # then it defines the whole array so needs to be split down into its elements
         # and the parsed like an array defined as 'my_array(<index>) = <value>'
-        if "," in variable_value:
+        if not isinstance(variable_value, jax.Array) and "," in variable_value:
             variable_value = list(variable_value.split(","))
         if len(np.shape(variable_value)) > 0 or "," in variable_value:
             clean_variable_value = [
@@ -545,7 +546,10 @@ def set_array_variable(name: str, value: str, array_index: int, config: InputVar
     if len(shape) > 1:
         new_array = new_array.T.ravel()
 
-    new_array[array_index - 1] = value
+    if isinstance(new_array, jax.Array):
+        new_array = new_array.at[array_index - 1].set(value)
+    else:
+        new_array[array_index - 1] = value
 
     if len(shape) > 1:
         new_array = new_array.reshape(shape, order="F")

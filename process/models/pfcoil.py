@@ -1370,7 +1370,7 @@ class PFCoil(Model):
                             pcls0[ccount] - 1, 0
                         ]
                     )
-                    zcls0 = zcls0.at[ccount, 1].set(
+                    zcls0 = zcls0.at[ccount, 0].set(
                         self.data.pf_coil.z_pf_coil_middle_group_array[
                             pcls0[ccount] - 1, 1
                         ]
@@ -3533,8 +3533,25 @@ class PFCoil(Model):
             pf.f_c_pf_cs_peak_time_array = pf.f_c_pf_cs_peak_time_array.at[ic, 0].set(
                 0.0
             )
-            pf.f_c_pf_cs_peak_time_array = pf.f_c_pf_cs_peak_time_array.at[ic, 1:4].set(
-                pf.c_pf_cs_coils_peak_ma[ic]
+            pf.f_c_pf_cs_peak_time_array = pf.f_c_pf_cs_peak_time_array.at[ic, 1].set(
+                _pf_normalized_current(
+                    pf.c_pf_cs_coil_pulse_start_ma[ic], pf.c_pf_cs_coils_peak_ma[ic]
+                )
+            )
+            pf.f_c_pf_cs_peak_time_array = pf.f_c_pf_cs_peak_time_array.at[ic, 2].set(
+                _pf_normalized_current(
+                    pf.c_pf_cs_coil_flat_top_ma[ic], pf.c_pf_cs_coils_peak_ma[ic]
+                )
+            )
+            pf.f_c_pf_cs_peak_time_array = pf.f_c_pf_cs_peak_time_array.at[ic, 3].set(
+                _pf_normalized_current(
+                    pf.c_pf_cs_coil_flat_top_ma[ic], pf.c_pf_cs_coils_peak_ma[ic]
+                )
+            )
+            pf.f_c_pf_cs_peak_time_array = pf.f_c_pf_cs_peak_time_array.at[ic, 4].set(
+                _pf_normalized_current(
+                    pf.c_pf_cs_coil_pulse_end_ma[ic], pf.c_pf_cs_coils_peak_ma[ic]
+                )
             )
 
             pf.f_c_pf_cs_peak_time_array = pf.f_c_pf_cs_peak_time_array.at[ic, 5].set(
