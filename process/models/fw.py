@@ -2,7 +2,8 @@
 
 import logging
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.core import constants
 from process.core import process_output as po
@@ -30,6 +31,7 @@ N_FW_PIPE_180_DEG_BENDS = 0
 "Number of 180 degree bends in first wall coolant channels."
 
 
+@jax.jit
 def _bottom_height(
     z_plasma_xpoint_lower: float,
     dz_xpoint_divertor: float,
@@ -48,6 +50,7 @@ def _bottom_height(
     )
 
 
+@jax.jit
 def calculate_first_wall_half_height(
     z_plasma_xpoint_lower: float,
     dz_xpoint_divertor: float,
@@ -55,7 +58,6 @@ def calculate_first_wall_half_height(
     dz_blkt_upper: float,
     z_plasma_xpoint_upper: float,
     dz_fw_plasma_gap: float,
-    n_divertors: int,
     dr_fw_inboard: float,
     dr_fw_outboard: float,
 ) -> float:
@@ -71,12 +73,11 @@ def calculate_first_wall_half_height(
         dr_fw_inboard,
         dr_fw_outboard,
     )
-    if n_divertors == 2:
-        return z_bottom
 
-    return np.mean((z_plasma_xpoint_upper + dz_fw_plasma_gap, z_bottom))
+    return jnp.mean(jnp.asarray([z_plasma_xpoint_upper + dz_fw_plasma_gap, z_bottom]))
 
 
+@jax.jit
 def calculate_dshaped_first_wall_areas(
     rmajor: float,
     rminor: float,
@@ -92,6 +93,7 @@ def calculate_dshaped_first_wall_areas(
     return dshellarea(rmajor=r1, rminor=r2, zminor=dz_fw_half)
 
 
+@jax.jit
 def calculate_elliptical_first_wall_areas(
     rmajor: float,
     rminor: float,
@@ -108,6 +110,7 @@ def calculate_elliptical_first_wall_areas(
     return eshellarea(rshell=r1, rmini=r2, rmino=r3, zminor=dz_fw_half)
 
 
+@jax.jit
 def _covered_areas(
     f_ster_div_single: float,
     n_divertors: int,
@@ -171,6 +174,7 @@ def apply_first_wall_coverage_factors(
     return areas
 
 
+@jax.jit
 def calculate_total_fw_channels(
     a_fw_inboard: float, a_fw_outboard: float, len_fw_channel: float, dx_fw_module: float
 ) -> tuple[int, int]:
@@ -183,26 +187,31 @@ def calculate_total_fw_channels(
     return int(n_fw_inboard_channels), int(n_fw_outboard_channels)
 
 
+@jax.jit
 def _wall_thickness(radius_fw_channel: float, dr_fw_wall: float) -> float:
     """Return the radial wall thickness around a coolant channel (m)."""
     return 2 * radius_fw_channel + 2 * dr_fw_wall
 
 
+@jax.jit
 def _scaled_flux(factor: float, flux: float) -> float:
     """Scale a surface flux (MW/m²) by a dimensionless factor."""
     return factor * flux
 
 
+@jax.jit
 def _surface_flux(power_mw: float, area: float) -> float:
     """Return power per unit surface area (MW/m²)."""
     return power_mw / area
 
 
+@jax.jit
 def _escaped_alpha_power(p_alpha_total_mw: float, f_deposited: float) -> float:
     """Return the alpha power (MW) not deposited in the plasma."""
     return p_alpha_total_mw * (1.0 - f_deposited)
 
 
+@jax.jit
 def _applied_heat(
     a_fw: float,
     dr_fw: float,
@@ -213,13 +222,14 @@ def _applied_heat(
     """Return channel area (m²), nuclear heat (W/m³, W/m²) and radiation (W/m²)."""
     # First-wall volume includes coolant, despite its small nuclear heating.
     vol_fw = a_fw * dr_fw
-    a_fw_channel = np.pi * radius_fw_channel**2
+    a_fw_channel = jnp.pi * radius_fw_channel**2
     pden_fw_nuclear = 1e6 * pnuc_deposited / vol_fw
     nuclear_heat_per_area = pden_fw_nuclear * dr_fw
     pflux_fw_rad = 1e6 * prad_incident / a_fw
     return a_fw_channel, pden_fw_nuclear, nuclear_heat_per_area, pflux_fw_rad
 
 
+@jax.jit
 def _channel_heat_balance(
     nuclear_heat_per_area: float,
     pflux_fw_rad: float,
@@ -235,12 +245,13 @@ def _channel_heat_balance(
     The two heat fluxes are in W/m², module width and channel length in m,
     mean coolant heat capacity in J/(kg K), and temperatures in K.
     """
-    heat_capacity = np.mean((specific_heat_in, specific_heat_out))
+    heat_capacity = jnp.mean(jnp.asarray([specific_heat_in, specific_heat_out]))
     load = (nuclear_heat_per_area + pflux_fw_rad) * dx_fw_module
     flow_times_rise = len_fw_channel * load / heat_capacity
     return load, flow_times_rise / (temp_out - temp_in), heat_capacity
 
 
+@jax.jit
 def _coolant_outlet_flow(
     mass_flow: float, area: float, outlet_density: float
 ) -> tuple[float, float]:
@@ -249,6 +260,7 @@ def _coolant_outlet_flow(
     return mass_flux, mass_flux / outlet_density
 
 
+@jax.jit
 def _peak_linear_load(
     f_fw_peak: float,
     pden_fw_nuclear: float,
@@ -264,6 +276,7 @@ def _peak_linear_load(
     )
 
 
+@jax.jit
 def _wall_solid_drops(
     onedload: float,
     dx_fw_module: float,
@@ -279,22 +292,24 @@ def _wall_solid_drops(
     deltat_solid_1D = onedload * dr_fw / (tkfw * effective_area_for_heat_transfer)
 
     # Model C uses the mean of the minimum and maximum heat travel distances.
-    diagonal = np.sqrt(
+    diagonal = jnp.sqrt(
         (dx_fw_module / 2 - radius_fw_channel) ** 2 + (radius_fw_channel + dr_fw) ** 2
     )
     mean_distance = (dr_fw_wall + diagonal) / 2
     # Heat spreads from the module width to half the channel circumference.
-    mean_width = (dx_fw_module + np.pi * radius_fw_channel) / 2
+    mean_width = (dx_fw_module + jnp.pi * radius_fw_channel) / 2
     deltat_solid = onedload * mean_distance / (tkfw * mean_width)
 
     return deltat_solid_1D, deltat_solid
 
 
+@jax.jit
 def _wall_film_drop(load: float, radius_fw_channel: float, hcoeff: float) -> float:
     """Return the film temperature drop [K] from the mean channel load."""
-    return load / (2 * np.pi * radius_fw_channel * hcoeff)
+    return load / (2 * jnp.pi * radius_fw_channel * hcoeff)
 
 
+@jax.jit
 def _wall_peak_temperature(
     temp_out: float, deltat_solid: float, deltat_coolant: float
 ) -> float:
@@ -321,17 +336,26 @@ class FirstWall(Model):
 
     def run(self):
         """Run the first wall model routines"""
-        self.data.fwbs.dz_fw_half = calculate_first_wall_half_height(
-            z_plasma_xpoint_lower=self.data.build.z_plasma_xpoint_lower,
-            dz_xpoint_divertor=self.data.build.dz_xpoint_divertor,
-            dz_divertor=self.data.divertor.dz_divertor,
-            dz_blkt_upper=self.data.build.dz_blkt_upper,
-            z_plasma_xpoint_upper=self.data.build.z_plasma_xpoint_upper,
-            dz_fw_plasma_gap=self.data.build.dz_fw_plasma_gap,
-            n_divertors=self.data.divertor.n_divertors,
-            dr_fw_inboard=self.data.build.dr_fw_inboard,
-            dr_fw_outboard=self.data.build.dr_fw_outboard,
-        )
+        if self.data.divertor.n_divertors == 2:
+            self.data.fwbs.dz_fw_half = _bottom_height(
+                z_plasma_xpoint_lower=self.data.build.z_plasma_xpoint_lower,
+                dz_xpoint_divertor=self.data.build.dz_xpoint_divertor,
+                dz_divertor=self.data.divertor.dz_divertor,
+                dz_blkt_upper=self.data.build.dz_blkt_upper,
+                dr_fw_inboard=self.data.build.dr_fw_inboard,
+                dr_fw_outboard=self.data.build.dr_fw_outboard,
+            )
+        else:
+            self.data.fwbs.dz_fw_half = calculate_first_wall_half_height(
+                z_plasma_xpoint_lower=self.data.build.z_plasma_xpoint_lower,
+                dz_xpoint_divertor=self.data.build.dz_xpoint_divertor,
+                dz_divertor=self.data.divertor.dz_divertor,
+                dz_blkt_upper=self.data.build.dz_blkt_upper,
+                z_plasma_xpoint_upper=self.data.build.z_plasma_xpoint_upper,
+                dz_fw_plasma_gap=self.data.build.dz_fw_plasma_gap,
+                dr_fw_inboard=self.data.build.dr_fw_inboard,
+                dr_fw_outboard=self.data.build.dr_fw_outboard,
+            )
 
         if (
             self.data.physics.itart == 1
@@ -521,13 +545,15 @@ class FirstWall(Model):
         )
 
         # Wall material mean uses the previous peak estimate under the armour.
-        temp_k = np.mean((
-            self.data.fwbs.temp_fw_coolant_out,
-            self.data.fwbs.temp_fw_peak,
-        ))
+        temp_k = jnp.mean(
+            jnp.asarray([
+                self.data.fwbs.temp_fw_coolant_out,
+                self.data.fwbs.temp_fw_peak,
+            ])
+        )
 
         # Print debug info if temperature too low/high or NaN/Inf
-        if np.isnan(temp_k):
+        if jnp.isnan(temp_k):
             logger.error("NaN first wall temperature")
         elif (temp_k <= 100) or (temp_k > 1500):
             logger.error(
@@ -678,10 +704,12 @@ class FirstWall(Model):
         return (
             tpeakfw,
             heatcap_fw_coolant_average,
-            np.mean((
-                inlet_coolant_properties.density,
-                outlet_coolant_properties.density,
-            )),
+            jnp.mean(
+                jnp.asarray([
+                    inlet_coolant_properties.density,
+                    outlet_coolant_properties.density,
+                ])
+            ),
             mflow_fw_coolant,
         )
 
