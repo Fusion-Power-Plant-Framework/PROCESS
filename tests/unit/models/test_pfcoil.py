@@ -29,6 +29,7 @@ from process.models.pfcoil import (
     _solve_pf_group_currents,
     calculate_b_field_at_point,
     cs_hoop_stress,
+    efc,
     fixb,
     mtrx,
     peak_b_field_at_pf_coil,
@@ -2828,7 +2829,7 @@ class EFCParam(NamedTuple):
         )
     ],
 )
-def test_efc(pfcoil, efcparam):
+def test_efc(efcparam):
     """Test efc subroutine.
 
     efc() requires specific arguments in order to work; these were discovered
@@ -2874,24 +2875,26 @@ def test_efc(pfcoil, efcparam):
     gmat = jnp.full([lrow1, lcol1], 0.0)
     bvec = jnp.full(lrow1, 0.0)
 
-    ssq, cur_pf_group_equilibrium = pfcoil.efc(
+    ssq, cur_pf_group_equilibrium = efc(
         efcparam.npts,
         efcparam.rpts,
         zpts,
         brin,
         bzin,
-        efcparam.nfix,
+        int(efcparam.nfix),
         rfix,
         zfix,
         cfix,
-        efcparam.n_pf_coil_groups,
-        efcparam.n_pf_coils_in_group,
+        int(efcparam.n_pf_coil_groups),
+        tuple(efcparam.n_pf_coils_in_group.tolist()),
         efcparam.r_pf_coil_middle_group_array,
         efcparam.z_pf_coil_middle_group_array,
         efcparam.alfa,
         bfix,
         gmat,
         bvec,
+        lrow1=lrow1,
+        lcol1=lcol1,
     )
 
     assert pytest.approx(ssq) == efcparam.exp_ssq
@@ -3073,7 +3076,7 @@ def test_mtrx(mtrxparam):
 
     zpts, brin, bzin = jnp.zeros((3, mtrxparam.nptsmx))
 
-    nrws, gmat, bvec = mtrx(
+    gmat, bvec = mtrx(
         mtrxparam.lrow1,
         mtrxparam.lcol1,
         mtrxparam.npts,
@@ -3234,7 +3237,6 @@ def test_mtrx(mtrxparam):
         *jnp.zeros(10),
     ])
 
-    assert nrws == mtrxparam.exp_nrws
     assert_array_almost_equal(gmat, gmat_exp)
     assert_array_almost_equal(bvec, bvec_exp)
 

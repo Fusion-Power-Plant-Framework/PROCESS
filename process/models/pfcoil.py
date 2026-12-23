@@ -1152,24 +1152,26 @@ class PFCoil(Model):
             (
                 self.data.pf_coil.ssq0,
                 self.data.pf_coil.cur_pf_group_flux_swing_cancellation,
-            ) = self.efc(
-                npts,
+            ) = efc(
+                int(npts),
                 rpts,
                 zpts,
                 brin,
                 bzin,
-                self.data.pf_coil.n_cs_current_filaments_total,
+                int(self.data.pf_coil.n_cs_current_filaments_total),
                 self.data.pf_coil.r_pf_cs_current_filaments,
                 self.data.pf_coil.z_pf_cs_current_filaments,
                 self.data.pf_coil.c_pf_cs_current_filaments,
-                self.data.pf_coil.n_pf_coil_groups,
-                self.data.pf_coil.n_pf_coils_in_group,
+                int(self.data.pf_coil.n_pf_coil_groups),
+                tuple(self.data.pf_coil.n_pf_coils_in_group.tolist()),
                 self.data.pf_coil.r_pf_coil_middle_group_array,
                 self.data.pf_coil.z_pf_coil_middle_group_array,
                 self.data.pf_coil.alfapf,
                 bfix,
                 gmat,
                 bvec,
+                lrow1=bfix.shape[0],
+                lcol1=gmat.shape[1],
             )
 
         # Equilibrium coil currents determined by SVD targeting B
@@ -1395,24 +1397,26 @@ class PFCoil(Model):
 
                 self.data.physics.b_plasma_vertical_required = bzin[0]
 
-                _ssqef, cur_pf_group_equilibrium_solution = self.efc(
-                    npts0,
+                _ssqef, cur_pf_group_equilibrium_solution = efc(
+                    int(npts0),
                     rpts,
                     zpts,
                     brin,
                     bzin,
-                    nfxf0,
+                    int(nfxf0),
                     self.data.pf_coil.r_pf_cs_current_filaments,
                     self.data.pf_coil.z_pf_cs_current_filaments,
                     self.data.pf_coil.c_pf_cs_current_filaments,
-                    ngrp0,
-                    ncls0,
+                    int(ngrp0),
+                    tuple(ncls0.tolist()),
                     rcls0,
                     zcls0,
                     self.data.pf_coil.alfapf,
                     bfix,
                     gmat,
                     bvec,
+                    lrow1=bfix.shape[0],
+                    lcol1=gmat.shape[1],
                 )
 
                 for ccount in range(ngrp0):
@@ -2152,120 +2156,6 @@ class PFCoil(Model):
                 n_pf_group, coil
             ].set(_pf_reference_radius(rminor, rref[n_pf_group], rmajor))
         return (r_pf_coil_middle_group_array, z_pf_coil_middle_group_array)
-
-    @staticmethod
-    def efc(
-        npts: int,
-        rpts: jnp.ndarray,
-        zpts: jnp.ndarray,
-        brin: jnp.ndarray,
-        bzin: jnp.ndarray,
-        nfix: int,
-        rfix: jnp.ndarray,
-        zfix: jnp.ndarray,
-        cfix: jnp.ndarray,
-        n_pf_coil_groups: int,
-        n_pf_coils_in_group: int,
-        r_pf_coil_middle_group_array: jnp.ndarray,
-        z_pf_coil_middle_group_array: jnp.ndarray,
-        alfa: float,
-        bfix: jnp.ndarray,
-        gmat: jnp.ndarray,
-        bvec: jnp.ndarray,
-    ):
-        """Calculates field coil currents.
-
-        This routine calculates the currents required in a group
-        of ring coils to produce a fixed field at prescribed
-        locations. Additional ring coils with fixed currents are
-        also allowed.
-
-        Parameters
-        ----------
-        npts :
-            Number of data points at which field is to be fixed; should
-            be <= N_PF_FIELD_CONSTRAINT_POINTS_MAX.
-        rpts :
-            Coords of data points [m].
-        zpts :
-            Coords of data points [m].
-        brin :
-            Field components at data points [T].
-        bzin :
-            Field components at data points [T].
-        nfix :
-            Number of coils with fixed currents, <= nfixmx.
-        rfix :
-            Coordinates of coils with fixed currents [m].
-        zfix :
-            Coordinates of coils with fixed currents [m].
-        cfix :
-            Fixed currents [A].
-        n_pf_coil_groups :
-            Number of coil groups, where all coils in a group have the
-            same current, <= n_pf_groups_max.
-        n_pf_coils_in_group :
-            Number of coils in each group, each value <= n_pf_coils_in_group_max.
-        r_pf_coil_middle_group_array :
-            Coords R(i,j), Z(i,j) of coil j in group i [m].
-        z_pf_coil_middle_group_array :
-            Coords R(i,j), Z(i,j) of coil j in group i [m].
-        alfa :
-            Smoothing parameter (0 = no smoothing, 1.0D-9 = large
-            smoothing).
-        bfix :
-            Work array.
-        gmat :
-            Work array.
-        bvec :
-            Work array.
-
-        Returns
-        -------
-        tuple[float, jnp.ndarray]
-            Sum of squares of elements of residual vector, solution vector
-            of coil currents in each group [A].
-        """
-        lrow1 = bfix.shape[0]
-        lcol1 = gmat.shape[1]
-        bfix = fixb(lrow1, npts, rpts, zpts, int(nfix), rfix, zfix, cfix)
-
-        # Set up matrix equation
-        nrws, gmat, bvec = mtrx(
-            lrow1,
-            lcol1,
-            npts,
-            rpts,
-            zpts,
-            brin,
-            bzin,
-            int(n_pf_coil_groups),
-            tuple(n_pf_coils_in_group.tolist()),
-            r_pf_coil_middle_group_array,
-            z_pf_coil_middle_group_array,
-            alfa,
-            bfix,
-            int(N_PF_COILS_IN_GROUP_MAX),
-        )
-
-        # Solve matrix equation
-        cur_pf_group_equilibrium = _solve_pf_group_currents(
-            N_PF_GROUPS_MAX, n_pf_coil_groups, int(nrws), gmat, bvec
-        )
-
-        # Calculate the norm of the residual vectors
-        _brssq, _brnrm, _bzssq, _bznrm, ssq = rsid(
-            npts,
-            brin,
-            bzin,
-            int(nfix),
-            int(n_pf_coil_groups),
-            cur_pf_group_equilibrium,
-            bfix,
-            gmat,
-        )
-
-        return ssq, cur_pf_group_equilibrium
 
     def tf_pf_collision_detector(self):
         """Determine if TF and PF coil positions are colliding."""
@@ -3572,6 +3462,132 @@ class PFCoil(Model):
             pf.f_c_pf_cs_peak_time_array = pf.f_c_pf_cs_peak_time_array.at[ic, 5].set(
                 0.0
             )
+
+
+@jax.jit(
+    static_argnames=[
+        "lrow1",
+        "lcol1",
+        "nfix",
+        "n_pf_coil_groups",
+        "n_pf_coils_in_group",
+        "npts",
+    ]
+)
+def efc(  # noqa: PLR0917
+    npts: int,
+    rpts: jnp.ndarray,
+    zpts: jnp.ndarray,
+    brin: jnp.ndarray,
+    bzin: jnp.ndarray,
+    nfix: int,
+    rfix: jnp.ndarray,
+    zfix: jnp.ndarray,
+    cfix: jnp.ndarray,
+    n_pf_coil_groups: int,
+    n_pf_coils_in_group: tuple[int],
+    r_pf_coil_middle_group_array: jnp.ndarray,
+    z_pf_coil_middle_group_array: jnp.ndarray,
+    alfa: float,
+    bfix: jnp.ndarray,
+    gmat: jnp.ndarray,
+    bvec: jnp.ndarray,
+    lrow1: int,
+    lcol1: int,
+):
+    """Calculates field coil currents.
+
+    This routine calculates the currents required in a group
+    of ring coils to produce a fixed field at prescribed
+    locations. Additional ring coils with fixed currents are
+    also allowed.
+
+    Parameters
+    ----------
+    npts :
+        Number of data points at which field is to be fixed; should
+        be <= N_PF_FIELD_CONSTRAINT_POINTS_MAX.
+    rpts :
+        Coords of data points [m].
+    zpts :
+        Coords of data points [m].
+    brin :
+        Field components at data points [T].
+    bzin :
+        Field components at data points [T].
+    nfix :
+        Number of coils with fixed currents, <= nfixmx.
+    rfix :
+        Coordinates of coils with fixed currents [m].
+    zfix :
+        Coordinates of coils with fixed currents [m].
+    cfix :
+        Fixed currents [A].
+    n_pf_coil_groups :
+        Number of coil groups, where all coils in a group have the
+        same current, <= n_pf_groups_max.
+    n_pf_coils_in_group :
+        Number of coils in each group, each value <= n_pf_coils_in_group_max.
+    r_pf_coil_middle_group_array :
+        Coords R(i,j), Z(i,j) of coil j in group i [m].
+    z_pf_coil_middle_group_array :
+        Coords R(i,j), Z(i,j) of coil j in group i [m].
+    alfa :
+        Smoothing parameter (0 = no smoothing, 1.0D-9 = large
+        smoothing).
+    bfix :
+        Work array.
+    gmat :
+        Work array.
+    bvec :
+        Work array.
+
+    Returns
+    -------
+    tuple[float, jnp.ndarray]
+        Sum of squares of elements of residual vector, solution vector
+        of coil currents in each group [A].
+    """
+    bfix = fixb(lrow1, npts, rpts, zpts, nfix, rfix, zfix, cfix)
+
+    # Set up matrix equation
+    gmat, bvec = mtrx(
+        lrow1,
+        lcol1,
+        npts,
+        rpts,
+        zpts,
+        brin,
+        bzin,
+        n_pf_coil_groups,
+        n_pf_coils_in_group,
+        r_pf_coil_middle_group_array,
+        z_pf_coil_middle_group_array,
+        alfa,
+        bfix,
+        int(N_PF_COILS_IN_GROUP_MAX),
+    )
+
+    nrws = 2 * npts + n_pf_coil_groups
+
+    # Solve matrix equation
+    cur_pf_group_equilibrium = _solve_pf_group_currents(
+        N_PF_GROUPS_MAX, n_pf_coil_groups, nrws, gmat, bvec
+    )
+
+    # Calculate the norm of the residual vectors
+    _brssq, _brnrm, _bzssq, _bznrm, ssq = rsid(
+        npts,
+        brin,
+        bzin,
+        int(nfix),
+        int(n_pf_coil_groups),
+        cur_pf_group_equilibrium,
+        bfix,
+        gmat,
+    )
+
+    return ssq, cur_pf_group_equilibrium
 
 
 @jax.jit
@@ -6114,4 +6130,4 @@ def mtrx(
 
     gmat = gmat.at[2 * npts : nrws, :n_pf_coil_groups].set(gmat_block)
 
-    return nrws, gmat, bvec
+    return gmat, bvec
