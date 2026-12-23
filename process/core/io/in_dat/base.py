@@ -881,11 +881,12 @@ class INVariable:
         """Determine if variables are equal"""
         # intentionally missing .comment,
         # this is not necessary for the variables to be equal
-        return (
-            self.name == value.name
-            and self.value == value.value
-            and self.v_type == value.v_type
-        )
+        name_type_eq = self.name == value.name and self.v_type == value.v_type
+        if isinstance(self.value, jax.Array):
+            val_eq = (self.value == value.value).all()
+        else:
+            val_eq = self.value == value.value
+        return val_eq and name_type_eq
 
     def __hash__(self):
         """INVariable hash representation"""
