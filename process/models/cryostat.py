@@ -1,51 +1,60 @@
 """Module containing cryostat routines"""
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.core import constants
 from process.core import process_output as po
 from process.core.model import Model
 
 
-def _pf_max(values: np.ndarray) -> float:
+@jax.jit
+def _pf_max(values: jnp.ndarray) -> float:
     """Return the maximum PF coil coordinate [m]."""
-    return np.max(values)
+    return jnp.max(values)
 
 
+@jax.jit
 def _cryostat_radius(pf_radius: float, clearance: float) -> float:
     """Return the internal cryostat radius [m]."""
     return pf_radius + clearance
 
 
+@jax.jit
 def _pf_clearance(scale: float, radius: float) -> float:
     """Return the PF-to-lid clearance [m] using the ITER scaling."""
     return scale * (2.0 * radius) / 28.440
 
 
+@jax.jit
 def _cryostat_height(pf_height: float, clearance: float) -> float:
     """Return the internal cryostat half-height [m]."""
     return pf_height + clearance
 
 
+@jax.jit
 def _tf_clearance(height: float, tf_height: float, tf_width: float) -> float:
     """Return the vertical TF-to-cryostat clearance [m]."""
     return height - (tf_height + tf_width)
 
 
+@jax.jit
 def _internal_volume(radius: float, height: float) -> float:
     """Return the internal cryostat volume [m³]."""
-    return np.pi * radius**2 * 2 * height
+    return jnp.pi * radius**2 * 2 * height
 
 
+@jax.jit
 def _structure_volume(
     radius: float, thickness: float, height: float, internal_volume: float
 ) -> float:
     """Return cryostat structure volume [m³]."""
-    return ((np.pi * (radius + thickness) ** 2) * 2 * (thickness + height)) - (
+    return ((jnp.pi * (radius + thickness) ** 2) * 2 * (thickness + height)) - (
         internal_volume
     )
 
 
+@jax.jit
 def _combined_mass(
     vessel_volume: float, structure_volume: float, density: float
 ) -> float:
