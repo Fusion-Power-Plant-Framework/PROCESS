@@ -16,7 +16,7 @@ from process.core.exceptions import ProcessValueError
 from process.core.model import Model
 from process.data_structure.physics_variables import PlasmaIgnitionModel
 from process.models.engineering.pumping import CoolantType
-from process.models.physics import exhaust, physics
+from process.models.physics import confinement_time, exhaust, physics
 from process.models.physics.physics import Physics, rether
 from process.models.physics.physics import (
     _normalized_gyroradius as _stellarator_rho_star,
@@ -2739,7 +2739,7 @@ class Stellarator(Model):
         (
             self.data.physics.eden_plasma_electrons_thermal_vol_avg,
             self.data.physics.e_plasma_electrons_thermal,
-        ) = physics.calaculate_stored_thermal_energy(
+        ) = physics.calculate_stored_thermal_energy(
             vol_plasma=self.data.physics.vol_plasma,
             nd_plasma_vol_avg=self.data.physics.nd_plasma_electrons_vol_avg,
             temp_plasma_density_weighted_vol_avg_kev=self.data.physics.temp_plasma_electron_density_weighted_kev,
@@ -2748,7 +2748,7 @@ class Stellarator(Model):
         (
             self.data.physics.eden_plasma_ions_thermal_vol_avg,
             self.data.physics.e_plasma_ions_thermal,
-        ) = physics.calaculate_stored_thermal_energy(
+        ) = physics.calculate_stored_thermal_energy(
             vol_plasma=self.data.physics.vol_plasma,
             nd_plasma_vol_avg=self.data.physics.nd_plasma_ions_total_vol_avg,
             temp_plasma_density_weighted_vol_avg_kev=self.data.physics.temp_plasma_ion_density_weighted_kev,
@@ -2818,7 +2818,7 @@ class Stellarator(Model):
         self.data.physics.hfact_no_radiation = confinement_time_data.hfact_no_radiation
 
         self.data.physics.ntau, self.data.physics.nTtau = (
-            self.physics.confinement.calculate_double_and_triple_product(
+            confinement_time.calculate_double_and_triple_product(
                 nd_plasma_electrons_vol_avg=self.data.physics.nd_plasma_electrons_vol_avg,
                 t_energy_confinement=self.data.physics.t_energy_confinement,
                 temp_plasma_electrons_vol_avg_kev=self.data.physics.temp_plasma_electron_vol_avg_kev,
