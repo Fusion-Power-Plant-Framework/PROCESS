@@ -5279,20 +5279,19 @@ def peak_b_field_at_pf_coil(
             )
 
             # Current in each filament representing part of the Central Solenoid
-            for iohc in range(data.pf_coil.n_cs_current_filaments_total):
-                data.pf_coil.c_pf_cs_current_filaments = (
-                    data.pf_coil.c_pf_cs_current_filaments.at[iohc].set(
-                        _cs_peak_filament_current(
-                            data.pf_coil.f_c_pf_cs_peak_time_array[
-                                data.pf_coil.n_cs_pf_coils - 1, t_b_field_peak - 1
-                            ],
-                            data.pf_coil.j_cs_flat_top_end,
-                            sgn,
-                            data.pf_coil.a_cs_poloidal,
-                            data.pf_coil.n_cs_current_filaments_total,
-                        )
+            data.pf_coil.c_pf_cs_current_filaments = (
+                data.pf_coil.c_pf_cs_current_filaments.at[:].set(
+                    _cs_peak_filament_current(
+                        data.pf_coil.f_c_pf_cs_peak_time_array[
+                            data.pf_coil.n_cs_pf_coils - 1, t_b_field_peak - 1
+                        ],
+                        data.pf_coil.j_cs_flat_top_end,
+                        sgn,
+                        data.pf_coil.a_cs_poloidal,
+                        data.pf_coil.n_cs_current_filaments_total,
                     )
                 )
+            )
 
             kk = data.pf_coil.n_cs_current_filaments_total
 
@@ -5414,13 +5413,15 @@ def peak_b_field_at_pf_coil(
 
     bpfin = _pf_transverse_field_magnitude(b_pf_inner_radial, b_pf_inner_vertical)
     bpfout = _pf_transverse_field_magnitude(b_pf_outer_radial, b_pf_outer_vertical)
-    for n in range(data.pf_coil.n_pf_coils_in_group[n_coil_group - 1]):
-        data.pf_coil.b_pf_coil_inner_peak = data.pf_coil.b_pf_coil_inner_peak.at[
-            n_coil - 1 + n
-        ].set(bpfin)
-        data.pf_coil.b_pf_coil_outer_peak = data.pf_coil.b_pf_coil_outer_peak.at[
-            n_coil - 1 + n
-        ].set(bpfout)
+    idx = slice(
+        n_coil - 1, n_coil - 1 + data.pf_coil.n_pf_coils_in_group[n_coil_group - 1]
+    )
+    data.pf_coil.b_pf_coil_inner_peak = data.pf_coil.b_pf_coil_inner_peak.at[idx].set(
+        bpfin
+    )
+    data.pf_coil.b_pf_coil_outer_peak = data.pf_coil.b_pf_coil_outer_peak.at[idx].set(
+        bpfout
+    )
 
     return (
         b_pf_inner_radial,
