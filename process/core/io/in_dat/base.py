@@ -15,6 +15,8 @@ import copy
 import sys
 from re import sub
 
+import jax
+
 from process.core.data_structure import obsolete_vars as ov
 from process.core.data_structure.dicts import get_dicts
 from process.core.exceptions import ProcessValidationError
@@ -879,11 +881,12 @@ class INVariable:
         """Determine if variables are equal"""
         # intentionally missing .comment,
         # this is not necessary for the variables to be equal
-        return (
-            self.name == value.name
-            and self.value == value.value
-            and self.v_type == value.v_type
-        )
+        name_type_eq = self.name == value.name and self.v_type == value.v_type
+        if isinstance(self.value, jax.Array):
+            val_eq = (self.value == value.value).all()
+        else:
+            val_eq = self.value == value.value
+        return val_eq and name_type_eq
 
     def __hash__(self):
         """INVariable hash representation"""
@@ -1435,7 +1438,17 @@ class InDat:
             self.add_duplicate_variable(f"{name}({fortran_index})")
 
         # Now we are sure that the Python list index exists, set its value
-        self.data[name].value[index] = ast.literal_eval(fortran_python_scientific(value))
+        if isinstance(self.data[name].value, jax.Array):
+            self.data[name].value = (
+                self
+                .data[name]
+                .value.at[index]
+                .set(ast.literal_eval(fortran_python_scientific(value)))
+            )
+        else:
+            self.data[name].value[index] = ast.literal_eval(
+                fortran_python_scientific(value)
+            )
 
     def add_duplicate_variable(self, name):
         """Records duplicate variables in the input file.
