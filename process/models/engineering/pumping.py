@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from enum import IntEnum, unique
 from types import DynamicClassAttribute
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.core.coolprop_interface import FluidProperties
 from process.core.exceptions import ProcessValueError
@@ -47,6 +48,7 @@ class CoolantType(IntEnum):
         return self._full_name_
 
 
+@jax.tree_util.register_dataclass
 @dataclass
 class CoolantFrictionLossParameters:
     """Parameters for calculating coolant friction losses."""
@@ -79,6 +81,7 @@ class CoolantFrictionLossParameters:
     """Friction factor for 180 degree bends in the coolant channel"""
 
 
+@jax.jit
 def coolant_friction_pressure_drop(
     i_ps: int,
     radius_pipe_90_deg_bend: float,
@@ -146,17 +149,17 @@ def coolant_friction_pressure_drop(
 
     Notes
     -----
-        Darcy-Weisbach Equation (straight pipe):
+    Darcy-Weisbach Equation (straight pipe):
 
-        ΔP = λ * L/D * (p 〈v〉²) / 2
+    ΔP = λ * L/D * (p 〈v〉²) / 2
 
-        λ - Darcy friction factor, L - pipe length, D - hydraulic diameter,
-        p - fluid density, 〈v〉 - fluid flow average velocity
+    λ - Darcy friction factor, L - pipe length, D - hydraulic diameter,
+    p - fluid density, 〈v〉 - fluid flow average velocity
 
-        This function also calculates pressure drop equations for elbow bends,
-        with modified coefficients.
+    This function also calculates pressure drop equations for elbow bends,
+    with modified coefficients.
 
-        N.B. Darcy friction factor is estimated from the Haaland approximation.
+    N.B. Darcy friction factor is estimated from the Haaland approximation.
     """
     # Calculate hydraulic dimater for round or retancular pipe (m)
     # The channel-shape switch is resolved here, before any other calculation.
@@ -180,6 +183,7 @@ def coolant_friction_pressure_drop(
     )
 
 
+@jax.jit
 def coolant_friction_pressure_drop_kernel(
     dia_pipe: float,
     radius_pipe_90_deg_bend: float,
@@ -278,6 +282,7 @@ def coolant_friction_pressure_drop_kernel(
     )
 
 
+@jax.jit
 def hydraulic_diameter_circular(radius_channel: float) -> float:
     """Hydraulic diameter of a circular channel [m].
 
@@ -294,6 +299,7 @@ def hydraulic_diameter_circular(radius_channel: float) -> float:
     return 2.0 * radius_channel
 
 
+@jax.jit
 def hydraulic_diameter_rectangular(a_bz_liq: float, b_bz_liq: float) -> float:
     """Hydraulic diameter of a rectangular channel [m].
 
@@ -312,6 +318,7 @@ def hydraulic_diameter_rectangular(a_bz_liq: float, b_bz_liq: float) -> float:
     return 2 * a_bz_liq * b_bz_liq / (a_bz_liq + b_bz_liq)
 
 
+@jax.jit
 def pipe_hydraulic_diameter(
     i_channel_shape, radius_fw_channel: float, a_bz_liq: float, b_bz_liq: float
 ) -> float:
@@ -347,6 +354,7 @@ def pipe_hydraulic_diameter(
     raise ProcessValueError(f"i_channel_shape ={i_channel_shape} is an invalid option.")
 
 
+@jax.jit
 def darcy_friction_haaland(
     reynolds: float, roughness_channel: float, dia_channel: float
 ) -> float:
@@ -379,9 +387,10 @@ def darcy_friction_haaland(
     bracket = (roughness_channel / dia_channel / 3.7) ** 1.11 + 6.9 / reynolds
 
     # Calculate Darcy friction factor
-    return (1.8 * np.log10(bracket)) ** (-2)
+    return (1.8 * jnp.log10(bracket)) ** (-2)
 
 
+@jax.jit
 def pumping_fraction_primary_kernel(
     temp_coolant_pump_outlet: float,
     temp_coolant_pump_inlet: float,
@@ -425,6 +434,7 @@ def pumping_fraction_primary_kernel(
     )
 
 
+@jax.jit
 def pumping_power_primary_kernel(
     mflow_coolant_total: float,
     etaiso: float,
@@ -458,6 +468,7 @@ def pumping_power_primary_kernel(
     ) / (1 - fp)
 
 
+@jax.jit
 def pumping_power_secondary_kernel(
     mflow_coolant_total: float,
     den_coolant: float,
@@ -482,7 +493,9 @@ def pumping_power_secondary_kernel(
     Returns
     -------
     :
-        Tuple `(pumppower [MW], fp)`.
+        pumppower [MW]
+    :
+        fp
     """
     # Calculate specific volume
     spec_vol = 1 / den_coolant
@@ -496,6 +509,7 @@ def pumping_power_secondary_kernel(
     return pumppower, fp
 
 
+@jax.jit
 def coolant_pumping_power(
     i_liquid_breeder: int,
     temp_coolant_pump_outlet: float,
@@ -513,31 +527,31 @@ def coolant_pumping_power(
 
     Parameters
     ----------
-    i_liquid_breeder : int
+    i_liquid_breeder :
         Switch for primary coolant or secondary coolant/breeder
         (1=primary He/H2O, 2=secondary PbLi/Li).
-    temp_coolant_pump_outlet : float
+    temp_coolant_pump_outlet :
         Pump outlet temperature [K].
-    temp_coolant_pump_inlet : float
+    temp_coolant_pump_inlet :
         Pump inlet temperature [K].
-    pres_coolant_pump_inlet : float
+    pres_coolant_pump_inlet :
         Pump inlet pressure [Pa].
-    dpres_coolant : float
+    dpres_coolant :
         Coolant pressure drop [Pa].
-    mflow_coolant_total : float
+    mflow_coolant_total :
         Total coolant mass flow rate [kg/s].
-    i_coolant_type : int
+    i_coolant_type :
         Type of FW/blanket coolant (e.g., 1=Helium, 2=Water).
-    den_coolant : float
+    den_coolant :
         Density of coolant or liquid breeder [kg/m³].
-    etaiso : float
+    etaiso :
         Isentropic efficiency of the pump for primary coolant.
-    etaiso_liq : float
+    etaiso_liq :
         Isentropic efficiency of the pump for secondary coolant/breeder.
 
     Returns
     -------
-    :float
+    :
         Pumping power [MW].
 
     Raises
@@ -619,6 +633,7 @@ def coolant_pumping_power(
     return pumppower
 
 
+@jax.jit
 def gnielinski_heat_transfer_coefficient(
     mflux_coolant: float,
     den_coolant: float,
@@ -676,22 +691,27 @@ def gnielinski_heat_transfer_coefficient(
         )
     )
 
+    jax.debug.callback(_heat_transfer_checks, reynolds, pr, f)
+
+    return heat_transfer_coefficient
+
+
+def _heat_transfer_checks(reynolds, prandtl, darcy):
     # Check that Reynolds number is in valid range for the Gnielinski correlation
     if (reynolds <= 3000.0) or (reynolds > 5.0e6):
         logger.error("Reynolds number out of range [3e3-5000e3]: %s", reynolds)
 
     # Check that Prandtl number is in valid range for the Gnielinski correlation
-    if (pr < 0.5) or (pr > 2000.0):
-        logger.error("Prandtl number out of range [0.5-2000]: %s", pr)
+    if (prandtl < 0.5) or (prandtl > 2000.0):
+        logger.error("Prandtl number out of range [0.5-2000]: %s", prandtl)
 
     # Check that the Darcy friction factor is in valid range for the Gnielinski
     # correlation
-    if f <= 0.0:
-        logger.error("Negative Darcy friction factor (f): %s", f)
-
-    return heat_transfer_coefficient
+    if darcy <= 0.0:
+        logger.error("Negative Darcy friction factor (f): %s", darcy)
 
 
+@jax.jit
 def gnielinski_heat_transfer_coefficient_kernel(
     mflux_coolant: float,
     den_coolant: float,
@@ -706,9 +726,13 @@ def gnielinski_heat_transfer_coefficient_kernel(
     Returns
     -------
     :
-        Tuple `(heat_transfer_coefficient [W/m²K], reynolds, pr, f)`, where `pr`
-        is the Prandtl number and `f` the Darcy friction factor. Range checks are
-        left to the adapter.
+        heat_transfer_coefficient [W/m²K]
+    :
+        the Reynolds number
+    :
+        the Prandtl number
+    :
+        the Darcy friction factor.
     """
     # Calculate pipe diameter (m)
     diameter = 2 * radius_channel
@@ -739,7 +763,7 @@ def gnielinski_heat_transfer_coefficient_kernel(
         (f / 8.0)
         * (reynolds - 1000.0)
         * pr
-        / (1 + 12.7 * np.sqrt(f / 8.0) * (pr ** (2 / 3) - 1.0))
+        / (1 + 12.7 * jnp.sqrt(f / 8.0) * (pr ** (2 / 3) - 1.0))
     )
 
     # Calculate the heat transfer coefficient  [W/m²K]
@@ -748,6 +772,7 @@ def gnielinski_heat_transfer_coefficient_kernel(
     return heat_transfer_coefficient, reynolds, pr, f
 
 
+@jax.jit
 def reynolds_number_from_diameter(
     density: float, speed: float, diameter: float, mu: float
 ) -> float:
@@ -759,6 +784,7 @@ def reynolds_number_from_diameter(
     return density * speed * diameter / mu
 
 
+@jax.jit
 def calculate_reynolds_number(
     den_coolant: float, vel_coolant: float, radius_channel: float, visc_coolant: float
 ) -> float:
@@ -787,6 +813,7 @@ def calculate_reynolds_number(
     )
 
 
+@jax.jit
 def elbow_coeff(
     radius_pipe_elbow: float,
     deg_pipe_elbow: float,
@@ -797,18 +824,18 @@ def elbow_coeff(
 
     Parameters
     ----------
-    radius_pipe_elbow : float
+    radius_pipe_elbow:
         Pipe elbow radius [m].
-    deg_pipe_elbow : float
+    deg_pipe_elbow:
         Pipe elbow angle [degrees].
-    darcy_friction : float
+    darcy_friction:
         Darcy friction factor.
-    dia_pipe : float
+    dia_pipe:
         Pipe diameter [m].
 
     Returns
     -------
-    :float
+    :
         Elbow coefficient for pressure drop calculation.
 
     Raises
@@ -825,9 +852,9 @@ def elbow_coeff(
     if deg_pipe_elbow == 90:
         a = 1.0
     elif deg_pipe_elbow < 70:
-        a = 0.9 * np.sin(deg_pipe_elbow * np.pi / 180.0)
+        a = 0.9 * jnp.sin(deg_pipe_elbow * jnp.pi / 180.0)
     elif deg_pipe_elbow > 100:
-        a = 0.7 + (0.35 * np.sin((deg_pipe_elbow / 90.0) * (np.pi / 180.0)))
+        a = 0.7 + (0.35 * jnp.sin((deg_pipe_elbow / 90.0) * (jnp.pi / 180.0)))
     else:
         raise ProcessValueError(
             "No formula for 70 <= elbow angle(deg) <= 100, only 90 deg option available "
@@ -848,7 +875,7 @@ def elbow_coeff(
 
     # Friction
     xift = (
-        (np.pi / 180.0)
+        (jnp.pi / 180.0)
         * darcy_friction
         * (radius_pipe_elbow / dia_pipe)
         * deg_pipe_elbow
@@ -858,6 +885,7 @@ def elbow_coeff(
     return ximt + xift
 
 
+@jax.jit
 def calculate_required_mass_flow_rate(
     p_heat_total: float,
     heatcap_coolant: float,
@@ -880,7 +908,7 @@ def calculate_required_mass_flow_rate(
 
     Returns
     -------
-    :float
+    :
         Required mass flow rate of the coolant [kg/s].
 
     Notes
