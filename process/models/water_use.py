@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.core import constants
 from process.core import process_output as po
@@ -47,23 +48,6 @@ class WaterUse(Model):
             self.data.heat_transport.eta_turbine,
         )
 
-        if output:
-            po.oheadr(
-                self.outfile, "Water usage during plant operation (secondary cooling)"
-            )
-            po.ocmmnt(
-                self.outfile,
-                "Estimated amount of water used through different cooling system "
-                "options:",
-            )
-            po.ocmmnt(self.outfile, "1. Cooling towers")
-            po.ocmmnt(
-                self.outfile,
-                "2. Water bodies (pond, lake, river): recirculating or once-through",
-            )
-
-        # call subroutines for cooling mechanisms:
-
         # cooling towers
         (
             self.data.water_use.evapratio,
@@ -98,6 +82,19 @@ class WaterUse(Model):
         )
 
         if output:
+            po.oheadr(
+                self.outfile, "Water usage during plant operation (secondary cooling)"
+            )
+            po.ocmmnt(
+                self.outfile,
+                "Estimated amount of water used through different cooling system "
+                "options:",
+            )
+            po.ocmmnt(self.outfile, "1. Cooling towers")
+            po.ocmmnt(
+                self.outfile,
+                "2. Water bodies (pond, lake, river): recirculating or once-through",
+            )
             po.ovarre(
                 self.outfile,
                 "Volume used in cooling tower (m3/day)",
@@ -122,6 +119,7 @@ class WaterUse(Model):
             )
 
 
+@jax.jit
 def _heat_ratio(
     coeffs: "CoolingWaterBodyCoeffs", watertemp: float, windspeed: float
 ) -> float:
@@ -155,6 +153,7 @@ def _heat_ratio(
     )
 
 
+@jax.jit
 def _imp_heatload_conversion(coeffs: "CoolingWaterBodyCoeffs") -> float:
     """Convert heat loading into cal/(cm2.sec).
 
@@ -171,6 +170,7 @@ def _imp_heatload_conversion(coeffs: "CoolingWaterBodyCoeffs") -> float:
     return coeffs.heatload * 1e6 * 0.239 / 40469000.0
 
 
+@jax.jit
 def _met_heatload_conversion(coeffs: "CoolingWaterBodyCoeffs") -> float:
     """Convert heat loading to J/(m2.day).
 
@@ -187,6 +187,7 @@ def _met_heatload_conversion(coeffs: "CoolingWaterBodyCoeffs") -> float:
     return coeffs.heatload * 1e6 / 4046.85642 * SECDAY
 
 
+@jax.jit
 def _delta_e(
     coeffs: "CoolingWaterBodyCoeffs",
     windspeed: float,
@@ -194,7 +195,7 @@ def _delta_e(
     watertemp: float,
     waterdens: float,
     latentheat: float,
-) -> np.float64:
+) -> jnp.float64:
     """Find 'forced evaporation' driven by heat inserted into system.
 
     Parameters
@@ -223,12 +224,13 @@ def _delta_e(
 
     # difference in saturation vapour pressure (Clausius-Clapeyron approximation)
     satvapdelta = (
-        0.611 * np.exp((17.27 * watertempheated) / (237.3 + watertempheated))
-    ) - (0.611 * np.exp((17.27 * watertemp) / (237.3 + watertemp)))
+        0.611 * jnp.exp((17.27 * watertempheated) / (237.3 + watertempheated))
+    ) - (0.611 * jnp.exp((17.27 * watertemp) / (237.3 + watertemp)))
 
     return waterdens * latentheat * windfunction * satvapdelta
 
 
+@jax.jit
 def _cooling_towers(
     wastetherm: float, airtemp: float, waterdens: float, latentheat: float
 ) -> tuple[float, float, float, float, float, float]:
@@ -274,6 +276,7 @@ def _cooling_towers(
     return evapratio, volheat, energypervol, volperenergy, evapvol, waterusetower
 
 
+@jax.jit
 def _cooling_water_body_coeffs() -> tuple[
     "CoolingWaterBodyCoeffs", "CoolingWaterBodyCoeffs", "CoolingWaterBodyCoeffs"
 ]:
@@ -342,6 +345,7 @@ def _cooling_water_body_coeffs() -> tuple[
     )
 
 
+@jax.jit
 def _water_body_evap_iteration(
     coeffs: "CoolingWaterBodyCoeffs",
     wastetherm: float,
@@ -349,7 +353,7 @@ def _water_body_evap_iteration(
     windspeed: float,
     waterdens: float,
     latentheat: float,
-) -> tuple[np.float64, float, float, float, float]:
+) -> tuple[jnp.float64, float, float, float, float]:
     """Evaporation estimate for one water-body coefficient set.
 
     Parameters
@@ -404,6 +408,7 @@ def _water_body_evap_iteration(
     return evapratio, volheat, energypervol, volperenergy, evapvol
 
 
+@jax.jit
 def _cooling_water_body(
     icools: tuple[
         "CoolingWaterBodyCoeffs", "CoolingWaterBodyCoeffs", "CoolingWaterBodyCoeffs"
@@ -465,6 +470,7 @@ def _cooling_water_body(
     )
 
 
+@jax.jit
 def _daily_rejected_heat(p_plant_primary_heat_mw: float, eta_turbine: float) -> float:
     """Thermal energy per day rejected by the plant's cooling system.
 
@@ -485,6 +491,7 @@ def _daily_rejected_heat(p_plant_primary_heat_mw: float, eta_turbine: float) -> 
     return rejected_heat * SECDAY
 
 
+@jax.tree_util.register_dataclass
 @dataclass(slots=True)
 class CoolingWaterBodyCoeffs:
     """Cooling water body coefficients"""
