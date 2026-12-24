@@ -2,7 +2,8 @@
 
 import logging
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.core import constants
 from process.core import process_output as po
@@ -23,13 +24,7 @@ from process.models.tfcoil.base import TFConductorModel
 logger = logging.getLogger(__name__)
 
 
-# Numerical kernels
-# -----------------
-# Module-level, stateless functions taking resolved numerical operands and
-# returning results. Model selectors (IntEnum / configuration switches), state
-# reads and writes, logging, output and exceptions stay in the CCFE_HCPB adapters.
-
-
+@jax.jit
 def _cp_shield_top_radius(rmajor, rminor, triang, dr_fw_plasma_gap_inboard):
     """Inboard shield outer radius at the top of the centrepost [m].
 
@@ -54,7 +49,8 @@ def _cp_shield_top_radius(rmajor, rminor, triang, dr_fw_plasma_gap_inboard):
     return rmajor - rminor * triang - 3 * dr_fw_plasma_gap_inboard
 
 
-def _st_cp_angle_fraction(z_cp_top, r_cp_mid, r_cp_top, rmajor):
+@jax.jit
+def st_cp_angle_fraction(z_cp_top, r_cp_mid, r_cp_top, rmajor):
     """Estimate the CP angular solid angle coverage fraction.
 
     Equation (1-3) from
@@ -92,7 +88,7 @@ def _st_cp_angle_fraction(z_cp_top, r_cp_mid, r_cp_top, rmajor):
     rho_maj = 2.0 * rmajor / (r_cp_mid + r_cp_top)
 
     # Average CP extent in the toroidal plane [rad]
-    phy_cp = np.arcsin(1.0 / rho_maj)
+    phy_cp = jnp.arcsin(1.0 / rho_maj)
 
     # toroidal plane infinitesimal angle used in the integral [rad]
     d_phy_cp = phy_cp / n_integral
@@ -103,21 +99,21 @@ def _st_cp_angle_fraction(z_cp_top, r_cp_mid, r_cp_top, rmajor):
 
     for _ in range(n_integral):
         # Little tricks to avoild NaNs due to rounding
-        int_calc_3 = 1.0 - rho_maj**2 * np.sin(phy_cp_calc) ** 2
+        int_calc_3 = 1.0 - rho_maj**2 * jnp.sin(phy_cp_calc) ** 2
         int_calc_3 = max(int_calc_3, 0.0)
 
-        int_calc_1 = 1.0 / np.sqrt(
-            z_cp_top**2 + (rho_maj * np.cos(phy_cp_calc) - np.sqrt(int_calc_3)) ** 2
+        int_calc_1 = 1.0 / jnp.sqrt(
+            z_cp_top**2 + (rho_maj * jnp.cos(phy_cp_calc) - jnp.sqrt(int_calc_3)) ** 2
         )
 
         phy_cp_calc += d_phy_cp
 
         # Little tricks to avoild NaNs due to rounding
-        int_calc_3 = 1.0 - rho_maj**2 * np.sin(phy_cp_calc) ** 2
+        int_calc_3 = 1.0 - rho_maj**2 * jnp.sin(phy_cp_calc) ** 2
         int_calc_3 = max(int_calc_3, 0.0)
 
-        int_calc_2 = 1.0 / np.sqrt(
-            z_cp_top**2 + (rho_maj * np.cos(phy_cp_calc) - np.sqrt(int_calc_3)) ** 2
+        int_calc_2 = 1.0 / jnp.sqrt(
+            z_cp_top**2 + (rho_maj * jnp.cos(phy_cp_calc) - jnp.sqrt(int_calc_3)) ** 2
         )
 
         cp_sol_angle += d_phy_cp * 0.5 * (int_calc_1 + int_calc_2)
@@ -125,9 +121,10 @@ def _st_cp_angle_fraction(z_cp_top, r_cp_mid, r_cp_top, rmajor):
     cp_sol_angle = cp_sol_angle * 4.0 * z_cp_top
 
     # Solid angle fraction covered by the CP (OUTPUT) [-]
-    return 0.25 * cp_sol_angle / np.pi
+    return 0.25 * cp_sol_angle / jnp.pi
 
 
+@jax.jit
 def _cp_neutron_flux_superconducting(p_neutron_total_mw, sh_width, rmajor):
     """Fast neutron (E > 0.1 MeV) flux at a superconducting centrepost TF [m^-2.s^-1].
 
@@ -158,9 +155,9 @@ def _cp_neutron_flux_superconducting(p_neutron_total_mw, sh_width, rmajor):
     sh_width_eff = sh_width * (1.0 - f_steel_struct)
 
     # Fit [10^{-13}.cm^{-2}]
-    neut_flux_cp = 5.835 * np.exp(-15.392 * sh_width_eff) + 39.70 * (
+    neut_flux_cp = 5.835 * jnp.exp(-15.392 * sh_width_eff) + 39.70 * (
         sh_width_eff / rmajor
-    ) * np.exp(-24.722 * sh_width_eff)
+    ) * jnp.exp(-24.722 * sh_width_eff)
 
     # Units conversion [10^{-13}.cm^{-2}] -> [m^{-2}]
     neut_flux_cp *= 1.0e17
@@ -171,6 +168,7 @@ def _cp_neutron_flux_superconducting(p_neutron_total_mw, sh_width, rmajor):
     )
 
 
+@jax.jit
 def _cp_nuclear_heating_aluminium(pneut, sh_width) -> tuple[float, float, float]:
     """Nuclear heating of an aluminium centrepost TF and its shield [MW].
 
@@ -197,11 +195,11 @@ def _cp_nuclear_heating_aluminium(pneut, sh_width) -> tuple[float, float, float]
     # ------------
     # From Pfus = 1 GW ST MCNP neutronic calculations assuming
     # Tungsten carbide with 13% water cooling fraction
-    pnuc_cp_tf = (pneut / 800) * np.exp(3.882 - 16.69 * sh_width_eff)
+    pnuc_cp_tf = (pneut / 800) * jnp.exp(3.882 - 16.69 * sh_width_eff)
 
     # WARINING, this is an extraoilation from TF heat ...
     # DO NOT TRUST THIS VALUE !!
-    p_cp_shield_nuclear_heat_mw = (pneut / 800.0) * np.exp(3.882) - pnuc_cp_tf
+    p_cp_shield_nuclear_heat_mw = (pneut / 800.0) * jnp.exp(3.882) - pnuc_cp_tf
     # ------------
 
     # Total CP nuclear heat [MW]
@@ -210,6 +208,7 @@ def _cp_nuclear_heating_aluminium(pneut, sh_width) -> tuple[float, float, float]
     return pnuc_cp_tf, p_cp_shield_nuclear_heat_mw, pnuc_cp
 
 
+@jax.jit
 def _cp_winding_pack_heating_copper_sc(pneut, sh_width, rmajor) -> tuple[float, float]:
     """Gamma and neutron heating of the copper or superconducting CP winding pack [MW].
 
@@ -248,14 +247,14 @@ def _cp_winding_pack_heating_copper_sc(pneut, sh_width, rmajor) -> tuple[float, 
     # Nuclear powers fits for a 800 MW plasma neutron source
     # ***
     # Nuclear power deposited in the CP winding pack by gammas [MW]
-    pnuc_cp_wp_gam = 16.3 * np.exp(-14.63 * sh_width_eff) + 143.08 * sh_width_eff * (
+    pnuc_cp_wp_gam = 16.3 * jnp.exp(-14.63 * sh_width_eff) + 143.08 * sh_width_eff * (
         sh_width / rmajor
-    ) * np.exp(-21.747 * sh_width_eff)
+    ) * jnp.exp(-21.747 * sh_width_eff)
 
     # Nuclear power deposited in the CP winding pack by neutrons [MW]
-    pnuc_cp_wp_n = 1.403 * np.exp(-16.535 * sh_width_eff) + 3.812 * sh_width_eff * (
+    pnuc_cp_wp_n = 1.403 * jnp.exp(-16.535 * sh_width_eff) + 3.812 * sh_width_eff * (
         sh_width / rmajor
-    ) * np.exp(-23.631 * sh_width_eff)
+    ) * jnp.exp(-23.631 * sh_width_eff)
 
     # Fit generalisation
     # ***
@@ -269,6 +268,7 @@ def _cp_winding_pack_heating_copper_sc(pneut, sh_width, rmajor) -> tuple[float, 
     return pnuc_cp_wp_gam, pnuc_cp_wp_n
 
 
+@jax.jit
 def _cp_case_heating_copper_sc(pneut, sh_width, rmajor):
     """Gamma and neutron heating of the copper or superconducting CP steel case [MW].
 
@@ -297,14 +297,14 @@ def _cp_case_heating_copper_sc(pneut, sh_width, rmajor):
     sh_width_eff = sh_width * (1 - f_steel_struct)
 
     # Nuclear power deposited in the CP steel case by gammas [MW]
-    pnuc_cp_case_gam = 1.802 * np.exp(-13.993 * sh_width_eff) + 38.592 * sh_width * (
+    pnuc_cp_case_gam = 1.802 * jnp.exp(-13.993 * sh_width_eff) + 38.592 * sh_width * (
         sh_width_eff / rmajor
-    ) * np.exp(-27.051 * sh_width_eff)
+    ) * jnp.exp(-27.051 * sh_width_eff)
 
     # Nuclear power deposited in the CP steel case by neutrons [MW]
-    pnuc_cp_case_n = 0.158 * np.exp(-55.046 * sh_width_eff) + 2.0742 * sh_width_eff * (
+    pnuc_cp_case_n = 0.158 * jnp.exp(-55.046 * sh_width_eff) + 2.0742 * sh_width_eff * (
         sh_width / rmajor
-    ) * np.exp(-24.401 * sh_width_eff)
+    ) * jnp.exp(-24.401 * sh_width_eff)
 
     # Fit generalisation
     # ***
@@ -318,6 +318,7 @@ def _cp_case_heating_copper_sc(pneut, sh_width, rmajor):
     return pnuc_cp_case_gam, pnuc_cp_case_n
 
 
+@jax.jit
 def _cp_tf_nuclear_heating_copper_superconducting(pneut, sh_width, rmajor):
     """Nuclear heating of a copper or superconducting centrepost TF [MW].
 
@@ -353,6 +354,7 @@ def _cp_tf_nuclear_heating_copper_superconducting(pneut, sh_width, rmajor):
     return pnuc_cp_tf
 
 
+@jax.jit
 def _cp_shield_nuclear_heating_copper_superconducting(pneut, sh_width):
     """Nuclear heating of a copper or superconducting centrepost shield [MW].
 
@@ -380,13 +382,14 @@ def _cp_shield_nuclear_heating_copper_superconducting(pneut, sh_width):
     # Nuclear power density deposited in the
     # tungsten carbide shield by photons [MW]
     pnuc_cp_sh_gam = sh_width_eff * (
-        596 * np.exp(-4.130 * sh_width_eff) + 90.586 * np.exp(0.6837 * sh_width_eff)
+        596 * jnp.exp(-4.130 * sh_width_eff) + 90.586 * jnp.exp(0.6837 * sh_width_eff)
     )
 
     # Nuclear power density deposited in the
     # tungsten carbide shield by neutrons [MW]
     pnuc_cp_sh_n = sh_width_eff * (
-        202.10 * np.exp(-10.533 * sh_width_eff) + 80.510 * np.exp(-0.9801 * sh_width_eff)
+        202.10 * jnp.exp(-10.533 * sh_width_eff)
+        + 80.510 * jnp.exp(-0.9801 * sh_width_eff)
     )
 
     # Correction for the actual 14 MeV plasma neutron power
@@ -401,6 +404,7 @@ def _cp_shield_nuclear_heating_copper_superconducting(pneut, sh_width):
     return pnuc_cp_sh_gam + pnuc_cp_sh_n
 
 
+@jax.jit
 def _cp_nuclear_heating_copper_superconducting(pneut, sh_width, rmajor):
     """Nuclear heating of a copper or superconducting centrepost and its shield [MW].
 
@@ -430,6 +434,7 @@ def _cp_nuclear_heating_copper_superconducting(pneut, sh_width, rmajor):
     return pnuc_cp_tf, p_cp_shield_nuclear_heat_mw, pnuc_cp
 
 
+@jax.jit
 def _total_nuclear_heating_sector_mw(p_fw_mw, p_blkt_mw, p_shld_mw, p_tf_mw):
     """Total nuclear power deposited in the blanket sector [MW].
 
@@ -452,6 +457,7 @@ def _total_nuclear_heating_sector_mw(p_fw_mw, p_blkt_mw, p_shld_mw, p_tf_mw):
     return p_fw_mw + p_blkt_mw + p_shld_mw + p_tf_mw
 
 
+@jax.jit
 def _blanket_solid_angle_fraction(n_divertors, f_ster_div_single, f_geom_cp):
     """Solid angle fraction taken by the breeding blankets and shields [-].
 
@@ -472,6 +478,7 @@ def _blanket_solid_angle_fraction(n_divertors, f_ster_div_single, f_geom_cp):
     return 1 - n_divertors * f_ster_div_single - f_geom_cp
 
 
+@jax.jit
 def _normalised_heating_mw(
     p_component_mw,
     pnuc_tot_blk_sector,
@@ -507,6 +514,7 @@ def _normalised_heating_mw(
     )
 
 
+@jax.jit
 def _tf_normalised_heating_mw(
     p_tf_mw,
     pnuc_tot_blk_sector,
@@ -549,6 +557,7 @@ def _tf_normalised_heating_mw(
     )
 
 
+@jax.jit
 def _cp_shield_heating_mw(f_geom_cp, p_neutron_total_mw, pnuc_cp_tf):
     """Nuclear power deposited in the centrepost shield [MW].
 
@@ -569,6 +578,7 @@ def _cp_shield_heating_mw(f_geom_cp, p_neutron_total_mw, pnuc_cp_tf):
     return f_geom_cp * p_neutron_total_mw - pnuc_cp_tf
 
 
+@jax.jit
 def _blanket_multiplication_mw(
     f_p_blkt_multiplication, f_geom_blanket, p_neutron_total_mw
 ):
@@ -591,6 +601,7 @@ def _blanket_multiplication_mw(
     return (f_p_blkt_multiplication - 1) * f_geom_blanket * p_neutron_total_mw
 
 
+@jax.jit
 def _fw_coolant_void_fraction(radius_fw_channel, dx_fw_module, dr_fw_inboard):
     """Void fraction of the first wall coolant channels [-].
 
@@ -608,9 +619,10 @@ def _fw_coolant_void_fraction(radius_fw_channel, dx_fw_module, dr_fw_inboard):
     :
         First wall coolant void fraction [-].
     """
-    return np.pi * radius_fw_channel**2 / (dx_fw_module * dr_fw_inboard)
+    return jnp.pi * radius_fw_channel**2 / (dx_fw_module * dr_fw_inboard)
 
 
+@jax.jit
 def _armour_smeared_density(vffwm):
     """Smeared density of the tungsten armour with He coolant voids [kg/m^3].
 
@@ -629,6 +641,7 @@ def _armour_smeared_density(vffwm):
     return constants.DEN_TUNGSTEN * (1.0 - vffwm)
 
 
+@jax.jit
 def _fw_smeared_density(den_steel, vffwm):
     """Smeared density of the first wall with He coolant voids [kg/m^3].
 
@@ -647,6 +660,7 @@ def _fw_smeared_density(den_steel, vffwm):
     return den_steel * (1.0 - vffwm)
 
 
+@jax.jit
 def _blanket_smeared_density(m_blkt_total, vol_blkt_total):
     """Smeared density of the blanket [kg/m^3].
 
@@ -665,6 +679,7 @@ def _blanket_smeared_density(m_blkt_total, vol_blkt_total):
     return m_blkt_total / vol_blkt_total
 
 
+@jax.jit
 def _shield_smeared_density(whtshld, vol_shld_total):
     """Smeared density of the shield [kg/m^3].
 
@@ -683,6 +698,7 @@ def _shield_smeared_density(whtshld, vol_shld_total):
     return whtshld / vol_shld_total
 
 
+@jax.jit
 def _vv_smeared_density(dr_vv_inboard, dr_vv_outboard, m_vv, vol_vv):
     """Smeared density of the vacuum vessel [kg/m^3].
 
@@ -704,31 +720,14 @@ def _vv_smeared_density(dr_vv_inboard, dr_vv_outboard, m_vv, vol_vv):
     :
         Vacuum vessel smeared density [kg/m^3]; zero if the VV is absent.
     """
-    d_vv_all = max(dr_vv_inboard, dr_vv_outboard)
+    d_vv_all = jnp.maximum(dr_vv_inboard, dr_vv_outboard)
 
     if d_vv_all > 1.0e-6:
         return m_vv / vol_vv
     return 0.0
 
 
-def _mean_thickness(thickness_outboard, thickness_inboard):
-    """Average of an outboard and an inboard thickness [m].
-
-    Parameters
-    ----------
-    thickness_outboard :
-        Outboard thickness [m].
-    thickness_inboard :
-        Inboard thickness [m].
-
-    Returns
-    -------
-    :
-        Average thickness [m].
-    """
-    return 0.5 * (thickness_outboard + thickness_inboard)
-
-
+@jax.jit
 def _blanket_line_density(
     armour_density,
     fw_armour_thickness,
@@ -769,6 +768,7 @@ def _blanket_line_density(
     ) / 1000.0
 
 
+@jax.jit
 def _shield_line_density(
     shield_density, th_shield_av, vv_density, dr_vv_inboard, dr_vv_outboard
 ):
@@ -798,6 +798,7 @@ def _shield_line_density(
     ) / 1000.0
 
 
+@jax.jit
 def _tf_unit_nuclear_heating(x_blanket, x_shield, mass_kg):
     """Unit nuclear heating of the TF coils times the coil mass [W/GW].
 
@@ -820,9 +821,10 @@ def _tf_unit_nuclear_heating(x_blanket, x_shield, mass_kg):
     b = 0.583  # Exponential factor (m2/tonne)
     e = 9.062  # Pre-factor (1/kg). Corrected see issue #272
 
-    return e * np.exp(-a * x_blanket) * np.exp(-b * x_shield) * mass_kg
+    return e * jnp.exp(-a * x_blanket) * jnp.exp(-b * x_shield) * mass_kg
 
 
+@jax.jit
 def _tf_nuclear_heating_mw(tfc_nuc_heating, p_fusion_total_mw):
     """Total nuclear heating in the TF coils [MW].
 
@@ -841,6 +843,7 @@ def _tf_nuclear_heating_mw(tfc_nuc_heating, p_fusion_total_mw):
     return tfc_nuc_heating * (p_fusion_total_mw / 1000.0) / 1.0e6
 
 
+@jax.jit
 def _fw_nuclear_heating_mw(m_fw_total, fw_armour_u_nuc_heating, p_fusion_total_mw):
     """Total nuclear heating in the first wall before the sign check [MW].
 
@@ -861,6 +864,7 @@ def _fw_nuclear_heating_mw(m_fw_total, fw_armour_u_nuc_heating, p_fusion_total_m
     return m_fw_total * fw_armour_u_nuc_heating * p_fusion_total_mw
 
 
+@jax.jit
 def _blanket_nuclear_heating(m_blkt_total, p_fusion_total_mw):
     """Total nuclear heating in the blanket [MW] and the blanket exponential factor.
 
@@ -873,9 +877,12 @@ def _blanket_nuclear_heating(m_blkt_total, p_fusion_total_mw):
 
     Returns
     -------
-    tuple[float, float, float]
-        Total nuclear heating in the blanket [MW], exponential blanket factor
-        [dimensionless], and blanket mass in tonnes.
+    :
+        Total nuclear heating in the blanket [MW],
+    :
+        exponential blanket factor [dimensionless],
+    :
+        blanket mass in tonnes.
     """
     # Blanket nuclear heating coefficient and exponent
     a = 0.764
@@ -885,12 +892,13 @@ def _blanket_nuclear_heating(m_blkt_total, p_fusion_total_mw):
     m_blkt_total_tonnes = m_blkt_total / 1000
 
     # Total blanket nuclear heating (MW)
-    exp_blanket = 1 - np.exp(-b * m_blkt_total_tonnes)
+    exp_blanket = 1 - jnp.exp(-b * m_blkt_total_tonnes)
     p_blkt_nuclear_heat_total_mw = p_fusion_total_mw * a * exp_blanket
 
     return p_blkt_nuclear_heat_total_mw, exp_blanket, m_blkt_total_tonnes
 
 
+@jax.jit
 def _shield_nuclear_heating(
     whtshld, shield_density, dr_shld_average, x_blanket, p_fusion_total_mw
 ):
@@ -925,8 +933,8 @@ def _shield_nuclear_heating(
     y = (shield_density / 1000) * dr_shld_average
 
     # Unit nuclear heating of shield (W/kg/GW of fusion power) x mass
-    exp_shield1 = np.exp(-g * x_blanket)
-    exp_shield2 = np.exp(-h * y)
+    exp_shield1 = jnp.exp(-g * x_blanket)
+    exp_shield2 = jnp.exp(-h * y)
     shld_u_nuc_heating = whtshld * f * exp_shield1 * exp_shield2
 
     # Total nuclear heating in shield (MW)
@@ -935,6 +943,7 @@ def _shield_nuclear_heating(
     return p_shld_nuclear_heat_mw, exp_shield1, exp_shield2, shld_u_nuc_heating
 
 
+@jax.jit
 def _fw_radiation_split_mw(p_plasma_rad_mw, p_div_rad_total_mw, f_a_fw_outboard_hcd):
     """Radiation power incident on the HCD apparatus and on the first wall [MW].
 
@@ -959,6 +968,7 @@ def _fw_radiation_split_mw(p_plasma_rad_mw, p_div_rad_total_mw, f_a_fw_outboard_
     return p_fw_hcd_rad_total_mw, p_fw_rad_total_mw
 
 
+@jax.jit
 def _surface_heat_fluxes_mw(
     p_fw_rad_total_mw, a_fw_outboard, a_fw_total, p_beam_orbit_loss_mw, p_fw_alpha_mw
 ):
@@ -972,6 +982,7 @@ def _surface_heat_fluxes_mw(
     )
 
 
+@jax.jit
 def _shld_coolant_pump_mw(
     f_p_shld_coolant_pump_total_heat, p_shld_nuclear_heat_mw, p_cp_shield_nuclear_heat_mw
 ):
@@ -996,6 +1007,7 @@ def _shld_coolant_pump_mw(
     )
 
 
+@jax.jit
 def _div_coolant_pump_mw(
     f_p_div_coolant_pump_total_heat,
     p_plasma_separatrix_mw,
@@ -1025,6 +1037,7 @@ def _div_coolant_pump_mw(
     )
 
 
+@jax.jit
 def _primary_pressure_ratio(p_he, dp_he, gamma_he):
     """Compressor pressure ratio factor for the primary coolant [-].
 
@@ -1045,6 +1058,7 @@ def _primary_pressure_ratio(p_he, dp_he, gamma_he):
     return (p_he / (p_he - dp_he)) ** ((gamma_he - 1) / gamma_he)
 
 
+@jax.jit
 def _compressor_inlet_and_fpump(t_in_bb, t_out_bb, etaiso, pfactor):
     """Compressor inlet temperature and pumping power fraction [K, -].
 
@@ -1070,6 +1084,7 @@ def _compressor_inlet_and_fpump(t_in_bb, t_out_bb, etaiso, pfactor):
     return t_in_compressor, fpump
 
 
+@jax.jit
 def _plasma_absorbed_power_mw(
     p_fw_nuclear_heat_total_mw, psurffwi, psurffwo, p_blkt_nuclear_heat_total_mw
 ):
@@ -1096,6 +1111,7 @@ def _plasma_absorbed_power_mw(
     )
 
 
+@jax.jit
 def _fw_blkt_pump_power_mw(f_p_fw_blkt_pump, fpump, p_plasma_mw):
     """Mechanical pumping power for the first wall and blanket loop [MW].
 
@@ -1116,6 +1132,7 @@ def _fw_blkt_pump_power_mw(f_p_fw_blkt_pump, fpump, p_plasma_mw):
     return f_p_fw_blkt_pump * fpump / (1 - fpump) * p_plasma_mw
 
 
+@jax.jit
 def _divertor_blanket_shield_coolant_volume_m3(
     a_div_surface_total,
     f_vol_div_coolant,
@@ -1160,6 +1177,7 @@ def _divertor_blanket_shield_coolant_volume_m3(
     return coolvol
 
 
+@jax.jit
 def _total_coolant_volume_m3(
     coolvol_div_blkt_shld_m3,
     a_fw_inboard,
@@ -1201,6 +1219,7 @@ def _total_coolant_volume_m3(
     )
 
 
+@jax.jit
 def _helium_coolant_mass_kg(coolvol_m3):
     """Mass of helium coolant at typical coolant temperatures and pressures [kg].
 
@@ -1217,6 +1236,7 @@ def _helium_coolant_mass_kg(coolvol_m3):
     return coolvol_m3 * 1.517
 
 
+@jax.jit
 def _fw_average_coolant_fraction(
     a_fw_inboard,
     dr_fw_inboard,
@@ -1256,6 +1276,7 @@ def _fw_average_coolant_fraction(
     ) / (a_fw_total * 0.5 * (dr_fw_inboard + dr_fw_outboard))
 
 
+@jax.jit
 def _divertor_surface_area_m2(fdiva, rmajor, rminor):
     """Surface area of a single divertor [m^2].
 
@@ -1273,9 +1294,10 @@ def _divertor_surface_area_m2(fdiva, rmajor, rminor):
     :
         Surface area of a single divertor [m^2].
     """
-    return fdiva * 2.0 * np.pi * rmajor * rminor
+    return fdiva * 2.0 * jnp.pi * rmajor * rminor
 
 
+@jax.jit
 def _divertor_plate_mass_kg(
     a_div_surface_total, den_div_structure, f_vol_div_coolant, dx_div_plate
 ):
@@ -1305,6 +1327,7 @@ def _divertor_plate_mass_kg(
     )
 
 
+@jax.jit
 def _shield_mass_kg(vol_shld_total, den_steel, vfshld):
     """Shield structural mass [kg].
 
@@ -1325,6 +1348,7 @@ def _shield_mass_kg(vol_shld_total, den_steel, vfshld):
     return vol_shld_total * den_steel * (1.0 - vfshld)
 
 
+@jax.jit
 def _fw_volume_m3(
     a_fw_inboard,
     dr_fw_inboard,
@@ -1360,6 +1384,7 @@ def _fw_volume_m3(
     ) + a_fw_outboard * dr_fw_outboard * (1.0 - f_a_fw_coolant_outboard)
 
 
+@jax.jit
 def _fw_armour_volume_m3(a_plasma_surface, fw_armour_thickness):
     """First wall armour volume [m^3].
 
@@ -1378,6 +1403,7 @@ def _fw_armour_volume_m3(a_plasma_surface, fw_armour_thickness):
     return a_plasma_surface * fw_armour_thickness
 
 
+@jax.jit
 def _fw_armour_mass_kg(fw_armour_vol):
     """First wall armour mass (tungsten) [kg].
 
@@ -1394,6 +1420,7 @@ def _fw_armour_mass_kg(fw_armour_vol):
     return fw_armour_vol * constants.DEN_TUNGSTEN
 
 
+@jax.jit
 def _clamped_breeder_fraction(breeder_f):
     """Breeder fraction clipped to the range [1e-10, 1] [-].
 
@@ -1407,9 +1434,10 @@ def _clamped_breeder_fraction(breeder_f):
     :
         Clipped breeder fraction [-].
     """
-    return min(max(breeder_f, 1.0e-10), 1.0)
+    return jnp.minimum(jnp.maximum(breeder_f, 1.0e-10), 1.0)
 
 
+@jax.jit
 def _blanket_material_composition(
     vol_blkt_total, breeder_f, breeder_multiplier, vfcblkt, vfpblkt, den_steel
 ) -> tuple[float, float, float, float, float, float, float]:
@@ -1470,6 +1498,7 @@ def _blanket_material_composition(
     )
 
 
+@jax.jit
 def _armour_fw_blanket_mass_kg(fw_armour_mass, m_fw_total, m_blkt_total):
     """Total mass of the armour, first wall and blanket [kg].
 
@@ -1585,16 +1614,14 @@ class CCFE_HCPB(OutboardBlanket, InboardBlanket):
                 self.data.build.dr_fw_plasma_gap_inboard,
             )
 
-            # Half height of the CP at the largest shield radius [m]
-            h_sh_max_r = self.data.build.z_plasma_xpoint_upper
-
             # Solid angle fraction of neutrons that hit the centrepost shield [-]
             # Calculating the CP solid angle coverage fraction
             # Rem : This calculation considered the shield flaring
             #       while the MCNP based neutronics considers a
             #       cylinder
-            f_geom_cp = _st_cp_angle_fraction(
-                h_sh_max_r,
+            f_geom_cp = st_cp_angle_fraction(
+                # Half height of the CP at the largest shield radius [m]
+                self.data.build.z_plasma_xpoint_upper,
                 self.data.build.r_sh_inboard_out,
                 r_sh_inboard_out_top,
                 self.data.physics.rmajor,
@@ -1794,13 +1821,16 @@ class CCFE_HCPB(OutboardBlanket, InboardBlanket):
 
         # Component masses
 
-        # Divertor mass (kg)
-        self.data.divertor.a_div_surface_total = _divertor_surface_area_m2(
-            self.data.divertor.fdiva, self.data.physics.rmajor, self.data.physics.rminor
+        # Divertor mass rskg) * n_divertos
+        self.data.divertor.a_div_surface_total = (
+            _divertor_surface_area_m2(
+                self.data.divertor.fdiva,
+                self.data.physics.rmajor,
+                self.data.physics.rminor,
+            )
+            * self.data.divertor.n_divertors
         )
-        # Double null: both divertors are included in the surface area
-        if self.data.divertor.n_divertors == 2:
-            self.data.divertor.a_div_surface_total *= 2.0
+
         self.data.divertor.m_div_plate = _divertor_plate_mass_kg(
             self.data.divertor.a_div_surface_total,
             self.data.divertor.den_div_structure,
@@ -1931,14 +1961,16 @@ class CCFE_HCPB(OutboardBlanket, InboardBlanket):
 
         else:
             # Average breeding blanket thickness [m]
-            th_blanket_av = _mean_thickness(
-                self.data.build.dr_blkt_outboard, self.data.build.dr_blkt_inboard
-            )
+            th_blanket_av = jnp.mean((
+                self.data.build.dr_blkt_outboard,
+                self.data.build.dr_blkt_inboard,
+            ))
 
             # Average neutronic shield thickness [m]
-            th_shield_av = _mean_thickness(
-                self.data.build.dr_shld_outboard, self.data.build.dr_shld_inboard
-            )
+            th_shield_av = jnp.mean((
+                self.data.build.dr_shld_outboard,
+                self.data.build.dr_shld_inboard,
+            ))
 
         # Exponents (tonne/m2)
         # Blanket exponent (/1000 for kg -> tonnes)
@@ -2147,7 +2179,7 @@ class CCFE_HCPB(OutboardBlanket, InboardBlanket):
             dr_shld_average = dr_shld_outboard
         else:
             # Average neutronic shield thickness [m]
-            dr_shld_average = _mean_thickness(dr_shld_outboard, dr_shld_inboard)
+            dr_shld_average = jnp.mean((dr_shld_outboard, dr_shld_inboard))
 
         return _shield_nuclear_heating(
             whtshld, shield_density, dr_shld_average, x_blanket, p_fusion_total_mw
@@ -2421,31 +2453,6 @@ class CCFE_HCPB(OutboardBlanket, InboardBlanket):
                         self.data.fwbs.radius_blkt_channel_180_bend,
                     )
 
-    @staticmethod
-    def st_cp_angle_fraction(z_cp_top, r_cp_mid, r_cp_top, rmajor):
-        """
-        Estimates the CP angular solid angle coverage fration
-        Equation (1-3) from
-        ref : P. Guest THE-REVIEW OF SCIENTIFIC INSTRUMENTS, vol 32, n 2 (1960)
-
-        Parameters
-        ----------
-        z_cp_top :
-            Centrepost shield half height [m].
-        r_cp_top :
-            Centrepost top radius [m].
-        r_cp_mid :
-            Centrepost mid-plane radius [m].
-        rmajor :
-            Plasma major radius [m].
-
-        Returns
-        -------
-        type
-            Solid angle fraction covered by the CP [-].
-        """
-        return _st_cp_angle_fraction(z_cp_top, r_cp_mid, r_cp_top, rmajor)
-
     def st_tf_centrepost_fast_neut_flux(self, p_neutron_total_mw, sh_width, rmajor):
         """
         Routine calculating the fast neutron (E > 0.1 MeV) flux reaching the TF
@@ -2492,9 +2499,11 @@ class CCFE_HCPB(OutboardBlanket, InboardBlanket):
 
         Returns
         -------
-        type
+        :
             Nuclear nuclear heat deposited in the centrepost TF coil [MW],
+        :
             Nuclear nuclear heat deposited in the centrepost shield [MW],
+        :
             Total nuclear heat deposited in the centrepost shield [MW]).
         """
         # Aluminium CP; all other conductor types use the copper/superconducting fit
