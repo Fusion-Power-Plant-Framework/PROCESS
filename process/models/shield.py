@@ -2,7 +2,8 @@
 
 import logging
 
-import numpy as np
+import jax
+import jax.numpy as jnp
 
 from process.core import constants
 from process.core import process_output as po
@@ -18,6 +19,7 @@ from process.models.engineering.ivc_functions import (
 logger = logging.getLogger(__name__)
 
 
+@jax.jit
 def _shield_bottom_height(
     z_plasma_xpoint_lower: float, dz_xpoint_divertor: float, dz_divertor: float
 ) -> float:
@@ -25,6 +27,7 @@ def _shield_bottom_height(
     return z_plasma_xpoint_lower + dz_xpoint_divertor + dz_divertor
 
 
+@jax.jit
 def _shield_upper_height(
     z_plasma_xpoint_upper: float,
     dr_fw_plasma_gap_inboard: float,
@@ -44,11 +47,11 @@ def _shield_upper_height(
     return z_top
 
 
-def _calculate_shield_half_height(
+@jax.jit
+def _calculate_shield_half_height_1_divertor(
     z_plasma_xpoint_lower: float,
     dz_xpoint_divertor: float,
     dz_divertor: float,
-    n_divertors: int,
     z_plasma_xpoint_upper: float,
     dr_fw_plasma_gap_inboard: float,
     dr_fw_plasma_gap_outboard: float,
@@ -60,22 +63,49 @@ def _calculate_shield_half_height(
     z_bottom = _shield_bottom_height(
         z_plasma_xpoint_lower, dz_xpoint_divertor, dz_divertor
     )
-    # If a double null machine then symmetric
-    if n_divertors == 2:
-        return z_bottom
-    return np.mean((
-        _shield_upper_height(
-            z_plasma_xpoint_upper,
-            dr_fw_plasma_gap_inboard,
-            dr_fw_plasma_gap_outboard,
-            dr_fw_inboard,
-            dr_fw_outboard,
-            dz_blkt_upper,
-        ),
-        z_bottom,
-    ))
+    return jnp.mean(
+        jnp.asarray([
+            _shield_upper_height(
+                z_plasma_xpoint_upper,
+                dr_fw_plasma_gap_inboard,
+                dr_fw_plasma_gap_outboard,
+                dr_fw_inboard,
+                dr_fw_outboard,
+                dz_blkt_upper,
+            ),
+            z_bottom,
+        ])
+    )
 
 
+@jax.jit
+def _dshaped_shield_r1_r2(
+    r_shld_inboard_inner: float,
+    dr_shld_inboard: float,
+    dr_fw_inboard: float,
+    dr_fw_plasma_gap_inboard: float,
+    rminor: float,
+    dr_fw_plasma_gap_outboard: float,
+    dr_fw_outboard: float,
+    dr_blkt_inboard: float,
+    dr_blkt_outboard: float,
+) -> tuple[float, float]:
+    r_1 = r_shld_inboard_inner + dr_shld_inboard
+    r_2 = (
+        (
+            dr_fw_inboard
+            + dr_fw_plasma_gap_inboard
+            + 2.0 * rminor
+            + dr_fw_plasma_gap_outboard
+            + dr_fw_outboard
+        )
+        + dr_blkt_inboard
+        + dr_blkt_outboard
+    )
+    return r_1, r_2
+
+
+@jax.jit
 def _dshaped_shield_volumes(
     r_shld_inboard_inner: float,
     dr_shld_inboard: float,
@@ -91,15 +121,17 @@ def _dshaped_shield_volumes(
     dz_shld_upper: float,
 ) -> tuple[float, float, float]:
     """Return inboard, outboard and total D-shaped shield volumes (m³)."""
-    r_1 = r_shld_inboard_inner + dr_shld_inboard
-    r_2 = (
-        dr_fw_inboard
-        + dr_fw_plasma_gap_inboard
-        + 2.0 * rminor
-        + dr_fw_plasma_gap_outboard
-        + dr_fw_outboard
+    r_1, r_2 = _dshaped_shield_r1_r2(
+        r_shld_inboard_inner,
+        dr_shld_inboard,
+        dr_fw_inboard,
+        dr_fw_plasma_gap_inboard,
+        rminor,
+        dr_fw_plasma_gap_outboard,
+        dr_fw_outboard,
+        dr_blkt_inboard,
+        dr_blkt_outboard,
     )
-    r_2 = dr_blkt_inboard + r_2 + dr_blkt_outboard
     return dshellvol(
         rmajor=r_1,
         rminor=r_2,
@@ -110,6 +142,7 @@ def _dshaped_shield_volumes(
     )
 
 
+@jax.jit
 def _dshaped_shield_areas(
     r_shld_inboard_inner: float,
     dr_shld_inboard: float,
@@ -123,18 +156,21 @@ def _dshaped_shield_areas(
     dz_shld_half: float,
 ) -> tuple[float, float, float]:
     """Return inboard, outboard and total D-shaped shield areas (m²)."""
-    r_1 = r_shld_inboard_inner + dr_shld_inboard
-    r_2 = (
-        dr_fw_inboard
-        + dr_fw_plasma_gap_inboard
-        + 2.0 * rminor
-        + dr_fw_plasma_gap_outboard
-        + dr_fw_outboard
+    r_1, r_2 = _dshaped_shield_r1_r2(
+        r_shld_inboard_inner,
+        dr_shld_inboard,
+        dr_fw_inboard,
+        dr_fw_plasma_gap_inboard,
+        rminor,
+        dr_fw_plasma_gap_outboard,
+        dr_fw_outboard,
+        dr_blkt_inboard,
+        dr_blkt_outboard,
     )
-    r_2 = dr_blkt_inboard + r_2 + dr_blkt_outboard
     return dshellarea(rmajor=r_1, rminor=r_2, zminor=dz_shld_half)
 
 
+@jax.jit
 def _elliptical_shield_volumes(
     r_shld_inboard_inner: float,
     r_shld_outboard_outer: float,
@@ -149,10 +185,8 @@ def _elliptical_shield_volumes(
     """Return inboard, outboard and total elliptical shield volumes (m³)."""
     # Major radius to centre of both ellipses, coincident with the plasma top (m).
     r_1 = rmajor - rminor * triang
-    r_2 = r_1 - r_shld_inboard_inner
-    r_2 -= dr_shld_inboard
-    r_3 = r_shld_outboard_outer - r_1
-    r_3 -= dr_shld_outboard
+    r_2 = r_1 - r_shld_inboard_inner - dr_shld_inboard
+    r_3 = r_shld_outboard_outer - r_1 - dr_shld_outboard
     return eshellvol(
         rshell=r_1,
         rmini=r_2,
@@ -164,6 +198,7 @@ def _elliptical_shield_volumes(
     )
 
 
+@jax.jit
 def _elliptical_shield_areas(
     r_shld_inboard_inner: float,
     r_shld_outboard_outer: float,
@@ -177,18 +212,18 @@ def _elliptical_shield_areas(
     """Return inboard, outboard and total elliptical shield areas (m²)."""
     # Major radius to centre of both ellipses, coincident with the plasma top (m).
     r_1 = rmajor - rminor * triang
-    r_2 = r_1 - r_shld_inboard_inner
-    r_2 -= dr_shld_inboard
-    r_3 = r_shld_outboard_outer - r_1
-    r_3 -= dr_shld_outboard
+    r_2 = r_1 - r_shld_inboard_inner - dr_shld_inboard
+    r_3 = r_shld_outboard_outer - r_1 - dr_shld_outboard
     return eshellarea(rshell=r_1, rmini=r_2, rmino=r_3, zminor=dz_shld_half)
 
 
+@jax.jit
 def _covered_shield_measure(fraction: float, measure: float) -> float:
     """Scale a shield area or volume by its dimensionless coverage fraction."""
     return fraction * measure
 
 
+@jax.jit
 def _total_shield_measure(inboard: float, outboard: float) -> float:
     """Sum the inboard and outboard areas (m²) or volumes (m³)."""
     return inboard + outboard
@@ -210,18 +245,24 @@ class Shield(Model):
 
     def run(self):
         """Run shield calculations."""
-        self.data.blanket.dz_shld_half = _calculate_shield_half_height(
-            z_plasma_xpoint_lower=self.data.build.z_plasma_xpoint_lower,
-            dz_xpoint_divertor=self.data.build.dz_xpoint_divertor,
-            dz_divertor=self.data.divertor.dz_divertor,
-            n_divertors=self.data.divertor.n_divertors,
-            z_plasma_xpoint_upper=self.data.build.z_plasma_xpoint_upper,
-            dr_fw_plasma_gap_inboard=self.data.build.dr_fw_plasma_gap_inboard,
-            dr_fw_plasma_gap_outboard=self.data.build.dr_fw_plasma_gap_outboard,
-            dr_fw_inboard=self.data.build.dr_fw_inboard,
-            dr_fw_outboard=self.data.build.dr_fw_outboard,
-            dz_blkt_upper=self.data.build.dz_blkt_upper,
-        )
+        if self.data.divertor.n_divertors == 2:
+            self.data.blanket.dz_shld_half = _shield_bottom_height(
+                self.data.build.z_plasma_xpoint_lower,
+                self.data.build.dz_xpoint_divertor,
+                self.data.divertor.dz_divertor,
+            )
+        else:
+            self.data.blanket.dz_shld_half = _calculate_shield_half_height_1_divertor(
+                z_plasma_xpoint_lower=self.data.build.z_plasma_xpoint_lower,
+                dz_xpoint_divertor=self.data.build.dz_xpoint_divertor,
+                dz_divertor=self.data.divertor.dz_divertor,
+                z_plasma_xpoint_upper=self.data.build.z_plasma_xpoint_upper,
+                dr_fw_plasma_gap_inboard=self.data.build.dr_fw_plasma_gap_inboard,
+                dr_fw_plasma_gap_outboard=self.data.build.dr_fw_plasma_gap_outboard,
+                dr_fw_inboard=self.data.build.dr_fw_inboard,
+                dr_fw_outboard=self.data.build.dr_fw_outboard,
+                dz_blkt_upper=self.data.build.dz_blkt_upper,
+            )
         # D-shaped blanket and shield
         if (
             self.data.physics.itart == 1
