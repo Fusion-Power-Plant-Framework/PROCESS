@@ -714,26 +714,26 @@ class PlasmaReactions(Model):
                 self.data.physics.fusden_plasma_dt_profile[i],
             )
 
-        for i in range(len(self.data.physics.fusden_plasma_dd_triton_profile)):
+        for i, d in enumerate(self.data.physics.fusden_plasma_dd_triton_profile):
             po.ovarre(
                 self.mfile,
                 f"D-D -> T fusion rate density in plasma at point {i}",
                 f"fusden_plasma_dd_triton_profile{i}",
-                self.data.physics.fusden_plasma_dd_triton_profile[i],
+                d,
             )
-        for i in range(len(self.data.physics.fusden_plasma_dd_helion_profile)):
+        for i, d in enumerate(self.data.physics.fusden_plasma_dd_helion_profile):
             po.ovarre(
                 self.mfile,
                 f"D-D -> 3He fusion rate density in plasma at point {i}",
                 f"fusden_plasma_dd_helion_profile{i}",
-                self.data.physics.fusden_plasma_dd_helion_profile[i],
+                d,
             )
-        for i in range(len(self.data.physics.fusden_plasma_dhe3_profile)):
+        for i, d in enumerate(self.data.physics.fusden_plasma_dhe3_profile):
             po.ovarre(
                 self.mfile,
                 f"D-3He fusion rate density in plasma at point {i}",
                 f"fusden_plasma_dhe3_profile{i}",
-                self.data.physics.fusden_plasma_dhe3_profile[i],
+                d,
             )
         po.ovarre(
             self.outfile,

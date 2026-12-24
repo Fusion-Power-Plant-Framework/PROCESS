@@ -3524,33 +3524,35 @@ class Physics(Model):
         # As array output is not currently supported, each element is output as a float
         # instance
         # Output plasma pressure profiles to mfile
-        for i in range(len(self.data.physics.pres_plasma_thermal_total_profile)):
+        for i, d in enumerate(
+            self.data.physics.pres_plasma_thermal_total_profile.tolist()
+        ):
             po.ovarre(
                 self.mfile,
                 f"Total plasma pressure at point {i}",
                 f"(pres_plasma_thermal_total_profile{i})",
-                self.data.physics.pres_plasma_thermal_total_profile[i],
+                d,
             )
-        for i in range(len(self.data.physics.pres_plasma_electron_profile)):
+        for i, d in enumerate(self.data.physics.pres_plasma_electron_profile.tolist()):
             po.ovarre(
                 self.mfile,
                 f"Total plasma electron pressure at point {i}",
                 f"(pres_plasma_electron_profile{i})",
-                self.data.physics.pres_plasma_electron_profile[i],
+                d,
             )
-        for i in range(len(self.data.physics.pres_plasma_ion_total_profile)):
+        for i, d in enumerate(self.data.physics.pres_plasma_ion_total_profile.tolist()):
             po.ovarre(
                 self.mfile,
                 f"Total plasma ion pressure at point {i}",
                 f"(pres_plasma_ion_total_profile{i})",
-                self.data.physics.pres_plasma_ion_total_profile[i],
+                d,
             )
-        for i in range(len(self.data.physics.pres_plasma_fuel_profile)):
+        for i, d in enumerate(self.data.physics.pres_plasma_fuel_profile.tolist()):
             po.ovarre(
                 self.mfile,
                 f"Total plasma fuel pressure at point {i}",
                 f"(pres_plasma_fuel_profile{i})",
-                self.data.physics.pres_plasma_fuel_profile[i],
+                d,
             )
 
         po.oblnkl(self.outfile)
@@ -3565,19 +3567,19 @@ class Physics(Model):
             self.data.physics.e_plasma_thermal_total,
             "OP ",
         )
-        for i in range(len(self.data.physics.eden_plasma_thermal_profile)):
+        for i, d in enumerate(self.data.physics.eden_plasma_thermal_profile.tolist()):
             po.ovarre(
                 self.mfile,
                 f"Total plasma thermal energy density at point {i}",
                 f"(eden_plasma_thermal_profile{i})",
-                self.data.physics.eden_plasma_thermal_profile[i],
+                d,
             )
-        for i in range(len(self.data.physics.e_plasma_thermal_profile)):
+        for i, d in enumerate(self.data.physics.e_plasma_thermal_profile.tolist()):
             po.ovarre(
                 self.mfile,
                 f"Total plasma thermal energy at point {i}",
                 f"(e_plasma_thermal_profile{i})",
-                self.data.physics.e_plasma_thermal_profile[i],
+                d,
             )
         po.ovarre(
             self.outfile,
@@ -3586,20 +3588,24 @@ class Physics(Model):
             self.data.physics.e_plasma_electrons_thermal,
             "OP ",
         )
-        for i in range(len(self.data.physics.eden_plasma_electrons_thermal_profile)):
+        for i, d in enumerate(
+            self.data.physics.eden_plasma_electrons_thermal_profile.tolist()
+        ):
             po.ovarre(
                 self.mfile,
                 f"Plasma thermal energy density in electrons at point {i}",
                 f"(eden_plasma_electrons_thermal_profile{i})",
-                self.data.physics.eden_plasma_electrons_thermal_profile[i],
+                d,
                 "OP ",
             )
-        for i in range(len(self.data.physics.e_plasma_electrons_thermal_profile)):
+        for i, d in enumerate(
+            self.data.physics.e_plasma_electrons_thermal_profile.tolist()
+        ):
             po.ovarre(
                 self.mfile,
                 f"Plasma thermal energy in electrons at point {i}",
                 f"(e_plasma_electrons_thermal_profile{i})",
-                self.data.physics.e_plasma_electrons_thermal_profile[i],
+                d,
                 "OP ",
             )
 
@@ -3610,20 +3616,22 @@ class Physics(Model):
             self.data.physics.e_plasma_ions_thermal,
             "OP ",
         )
-        for i in range(len(self.data.physics.eden_plasma_ions_thermal_profile)):
+        for i, d in enumerate(
+            self.data.physics.eden_plasma_ions_thermal_profile.tolist()
+        ):
             po.ovarre(
                 self.mfile,
                 f"Plasma thermal energy density in ions at point {i}",
                 f"(eden_plasma_ions_thermal_profile{i})",
-                self.data.physics.eden_plasma_ions_thermal_profile[i],
+                d,
                 "OP ",
             )
-        for i in range(len(self.data.physics.e_plasma_ions_thermal_profile)):
+        for i, d in enumerate(self.data.physics.e_plasma_ions_thermal_profile.tolist()):
             po.ovarre(
                 self.mfile,
                 f"Plasma thermal energy in ions at point {i}",
                 f"(e_plasma_ions_thermal_profile{i})",
-                self.data.physics.e_plasma_ions_thermal_profile[i],
+                d,
                 "OP ",
             )
         po.oblnkl(self.outfile)
@@ -3679,17 +3687,16 @@ class Physics(Model):
                     self.data.impurity_radiation.f_nd_impurity_electrons[imp],
                 )
                 if self.data.impurity_radiation.f_nd_impurity_electrons[imp] != 0.0:  # noqa: RUF069
-                    for i in range(self.data.physics.n_plasma_profile_elements):
+                    density = _impurity_profile_density(
+                        self.data.impurity_radiation.f_nd_impurity_electrons[imp],
+                        self.plasma_profile.neprofile.profile_y,
+                    )
+                    for i, d in enumerate(density):
                         po.ovarre(
                             self.mfile,
                             str1 + f" at point {i}",
                             f"(f_nd_impurity_electrons{imp}_{i})",
-                            _impurity_profile_density(
-                                self.data.impurity_radiation.f_nd_impurity_electrons[
-                                    imp
-                                ],
-                                self.plasma_profile.neprofile.profile_y[i],
-                            ),
+                            d,
                             "OP ",
                         )
 
@@ -3701,22 +3708,26 @@ class Physics(Model):
             self.data.physics.n_charge_plasma_effective_vol_avg,
             "OP ",
         )
-        for i in range(len(self.data.physics.n_charge_plasma_effective_profile)):
+        for i, d in enumerate(
+            self.data.physics.n_charge_plasma_effective_profile.tolist()
+        ):
             po.ovarre(
                 self.mfile,
                 "Effective charge at point",
                 f"(n_charge_plasma_effective_profile{i})",
-                self.data.physics.n_charge_plasma_effective_profile[i],
+                d,
                 "OP ",
             )
 
         for imp in range(N_ION_SPECIES):
-            for i in range(self.data.physics.n_plasma_profile_elements):
+            for i, d in enumerate(
+                self.data.impurity_radiation.n_charge_impurity_profile[imp]
+            ):
                 po.ovarre(
                     self.mfile,
                     "Impurity charge at point",
                     f"(n_charge_plasma_profile{imp}_{i})",
-                    self.data.impurity_radiation.n_charge_impurity_profile[imp][i],
+                    d,
                     "OP ",
                 )
 
@@ -5055,12 +5066,12 @@ class PlasmaBeta(Model):
             self.data.physics.beta_toroidal_vol_avg,
             "OP ",
         )
-        for i in range(len(self.data.physics.beta_thermal_toroidal_profile)):
+        for i, d in enumerate(self.data.physics.beta_thermal_toroidal_profile):
             po.ovarre(
                 self.mfile,
                 f"Beta toroidal profile at point {i}",
                 f"beta_thermal_toroidal_profile{i}",
-                self.data.physics.beta_thermal_toroidal_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6618,12 +6629,14 @@ class DetailedPhysics(Model):
             self.data.physics.len_plasma_debye_electron_vol_avg,
             "OP ",
         )
-        for i in range(len(self.data.physics.len_plasma_debye_electron_profile)):
+        for i, d in enumerate(
+            self.data.physics.len_plasma_debye_electron_profile.tolist()
+        ):
             po.ovarre(
                 self.mfile,
                 f"Plasma electron Debye length at point {i}",
                 f"(len_plasma_debye_electron_profile{i})",
-                self.data.physics.len_plasma_debye_electron_profile[i],
+                d,
             )
 
         po.osubhd(self.outfile, "Larmor radii:")
@@ -6635,18 +6648,14 @@ class DetailedPhysics(Model):
             self.data.physics.radius_plasma_deuteron_toroidal_larmor_isotropic_vol_avg,
         )
 
-        for i in range(
-            len(
-                self.data.physics.radius_plasma_deuteron_toroidal_larmor_isotropic_profile
-            )
+        for i, d in enumerate(
+            self.data.physics.radius_plasma_deuteron_toroidal_larmor_isotropic_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Plasma deuteron isotropic Larmor radius at point {i}",
                 f"(radius_plasma_deuteron_toroidal_larmor_isotropic_profile{i})",
-                self.data.physics.radius_plasma_deuteron_toroidal_larmor_isotropic_profile[
-                    i
-                ],
+                d,
             )
 
         po.ovarre(
@@ -6656,16 +6665,14 @@ class DetailedPhysics(Model):
             self.data.physics.radius_plasma_triton_toroidal_larmor_isotropic_vol_avg,
         )
 
-        for i in range(
-            len(self.data.physics.radius_plasma_triton_toroidal_larmor_isotropic_profile)
+        for i, d in enumerate(
+            self.data.physics.radius_plasma_triton_toroidal_larmor_isotropic_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Plasma triton isotropic Larmor radius at point {i}",
                 f"(radius_plasma_triton_toroidal_larmor_isotropic_profile{i})",
-                self.data.physics.radius_plasma_triton_toroidal_larmor_isotropic_profile[
-                    i
-                ],
+                d,
             )
 
         po.osubhd(self.outfile, "Velocities:")
@@ -6677,12 +6684,12 @@ class DetailedPhysics(Model):
             self.data.physics.vel_plasma_electron_vol_avg,
         )
 
-        for i in range(len(self.data.physics.vel_plasma_electron_profile)):
+        for i, d in enumerate(self.data.physics.vel_plasma_electron_profile.tolist()):
             po.ovarre(
                 self.mfile,
                 f"Plasma electron thermal velocity at point {i}",
                 f"(vel_plasma_electron_profile{i})",
-                self.data.physics.vel_plasma_electron_profile[i],
+                d,
             )
         po.ovarre(
             self.outfile,
@@ -6691,12 +6698,12 @@ class DetailedPhysics(Model):
             self.data.physics.vel_plasma_deuteron_vol_avg,
         )
 
-        for i in range(len(self.data.physics.vel_plasma_deuteron_profile)):
+        for i, d in enumerate(self.data.physics.vel_plasma_deuteron_profile.tolist()):
             po.ovarre(
                 self.mfile,
                 f"Plasma deuteron thermal velocity at point {i}",
                 f"(vel_plasma_deuteron_profile{i})",
-                self.data.physics.vel_plasma_deuteron_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6706,12 +6713,12 @@ class DetailedPhysics(Model):
             self.data.physics.vel_plasma_triton_vol_avg,
         )
 
-        for i in range(len(self.data.physics.vel_plasma_triton_profile)):
+        for i, d in enumerate(self.data.physics.vel_plasma_triton_profile.tolist()):
             po.ovarre(
                 self.mfile,
                 f"Plasma triton thermal velocity at point {i}",
                 f"(vel_plasma_triton_profile{i})",
-                self.data.physics.vel_plasma_triton_profile[i],
+                d,
             )
         po.ovarre(
             self.outfile,
@@ -6719,12 +6726,14 @@ class DetailedPhysics(Model):
             "(vel_plasma_alpha_thermal_vol_avg)",
             self.data.physics.vel_plasma_alpha_thermal_vol_avg,
         )
-        for i in range(len(self.data.physics.vel_plasma_alpha_thermal_profile)):
+        for i, d in enumerate(
+            self.data.physics.vel_plasma_alpha_thermal_profile.tolist()
+        ):
             po.ovarre(
                 self.mfile,
                 f"Plasma alpha thermal velocity at point {i}",
                 f"(vel_plasma_alpha_thermal_profile{i})",
-                self.data.physics.vel_plasma_alpha_thermal_profile[i],
+                d,
             )
         po.ovarre(
             self.outfile,
@@ -6742,12 +6751,12 @@ class DetailedPhysics(Model):
             self.data.physics.freq_plasma_electron_vol_avg,
         )
 
-        for i in range(len(self.data.physics.freq_plasma_electron_profile)):
+        for i, d in enumerate(self.data.physics.freq_plasma_electron_profile.tolist()):
             po.ovarre(
                 self.mfile,
                 f"Plasma electron frequency at point {i}",
                 f"(freq_plasma_electron_profile{i})",
-                self.data.physics.freq_plasma_electron_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6757,14 +6766,14 @@ class DetailedPhysics(Model):
             self.data.physics.freq_plasma_larmor_toroidal_electron_vol_avg,
         )
 
-        for i in range(
-            len(self.data.physics.freq_plasma_larmor_toroidal_electron_profile)
+        for i, d in enumerate(
+            self.data.physics.freq_plasma_larmor_toroidal_electron_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Plasma electron toroidal Larmor frequency at point {i}",
                 f"(freq_plasma_larmor_toroidal_electron_profile{i})",
-                self.data.physics.freq_plasma_larmor_toroidal_electron_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6774,14 +6783,14 @@ class DetailedPhysics(Model):
             self.data.physics.freq_plasma_larmor_toroidal_deuteron_vol_avg,
         )
 
-        for i in range(
-            len(self.data.physics.freq_plasma_larmor_toroidal_deuteron_profile)
+        for i, d in enumerate(
+            self.data.physics.freq_plasma_larmor_toroidal_deuteron_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Plasma deuteron toroidal Larmor frequency at point {i}",
                 f"(freq_plasma_larmor_toroidal_deuteron_profile{i})",
-                self.data.physics.freq_plasma_larmor_toroidal_deuteron_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6791,14 +6800,14 @@ class DetailedPhysics(Model):
             self.data.physics.freq_plasma_larmor_toroidal_triton_vol_avg,
         )
 
-        for i in range(
-            len(self.data.physics.freq_plasma_larmor_toroidal_triton_profile)
+        for i, d in enumerate(
+            self.data.physics.freq_plasma_larmor_toroidal_triton_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Plasma triton toroidal Larmor frequency at point {i}",
                 f"(freq_plasma_larmor_toroidal_triton_profile{i})",
-                self.data.physics.freq_plasma_larmor_toroidal_triton_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6808,12 +6817,14 @@ class DetailedPhysics(Model):
             self.data.physics.freq_plasma_upper_hybrid_vol_avg,
         )
 
-        for i in range(len(self.data.physics.freq_plasma_upper_hybrid_profile)):
+        for i, d in enumerate(
+            self.data.physics.freq_plasma_upper_hybrid_profile.tolist()
+        ):
             po.ovarre(
                 self.mfile,
                 f"Plasma upper hybrid frequency at point {i}",
                 f"(freq_plasma_upper_hybrid_profile{i})",
-                self.data.physics.freq_plasma_upper_hybrid_profile[i],
+                d,
             )
 
         po.osubhd(self.outfile, "Coulomb Logarithms:")
@@ -6826,14 +6837,14 @@ class DetailedPhysics(Model):
             "OP ",
         )
 
-        for i in range(
-            len(self.data.physics.plasma_coulomb_log_electron_electron_profile)
+        for i, d in enumerate(
+            self.data.physics.plasma_coulomb_log_electron_electron_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-electron Coulomb log at point {i}",
                 f"(plasma_coulomb_log_electron_electron_profile{i})",
-                self.data.physics.plasma_coulomb_log_electron_electron_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6844,14 +6855,14 @@ class DetailedPhysics(Model):
             "OP ",
         )
 
-        for i in range(
-            len(self.data.physics.plasma_coulomb_log_electron_deuteron_profile)
+        for i, d in enumerate(
+            self.data.physics.plasma_coulomb_log_electron_deuteron_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-deuteron Coulomb log at point {i}",
                 f"(plasma_coulomb_log_electron_deuteron_profile{i})",
-                self.data.physics.plasma_coulomb_log_electron_deuteron_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6862,14 +6873,14 @@ class DetailedPhysics(Model):
             "OP ",
         )
 
-        for i in range(
-            len(self.data.physics.plasma_coulomb_log_electron_triton_profile)
+        for i, d in enumerate(
+            self.data.physics.plasma_coulomb_log_electron_triton_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-triton Coulomb log at point {i}",
                 f"(plasma_coulomb_log_electron_triton_profile{i})",
-                self.data.physics.plasma_coulomb_log_electron_triton_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6880,14 +6891,14 @@ class DetailedPhysics(Model):
             "OP ",
         )
 
-        for i in range(
-            len(self.data.physics.plasma_coulomb_log_deuteron_triton_profile)
+        for i, d in enumerate(
+            self.data.physics.plasma_coulomb_log_deuteron_triton_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Deuteron-triton Coulomb log at point {i}",
                 f"(plasma_coulomb_log_deuteron_triton_profile{i})",
-                self.data.physics.plasma_coulomb_log_deuteron_triton_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6898,14 +6909,14 @@ class DetailedPhysics(Model):
             "OP ",
         )
 
-        for i in range(
-            len(self.data.physics.plasma_coulomb_log_electron_alpha_thermal_profile)
+        for i, d in enumerate(
+            self.data.physics.plasma_coulomb_log_electron_alpha_thermal_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-alpha thermal Coulomb log at point {i}",
                 f"(plasma_coulomb_log_electron_alpha_thermal_profile{i})",
-                self.data.physics.plasma_coulomb_log_electron_alpha_thermal_profile[i],
+                d,
             )
 
         po.osubhd(self.outfile, "Collision Times:")
@@ -6918,14 +6929,14 @@ class DetailedPhysics(Model):
             "OP ",
         )
 
-        for i in range(
-            len(self.data.physics.t_plasma_electron_electron_collision_profile)
+        for i, d in enumerate(
+            self.data.physics.t_plasma_electron_electron_collision_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-electron collision time at point {i}",
                 f"(t_plasma_electron_electron_collision_profile{i})",
-                self.data.physics.t_plasma_electron_electron_collision_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6936,14 +6947,14 @@ class DetailedPhysics(Model):
             "OP ",
         )
 
-        for i in range(
-            len(self.data.physics.t_plasma_electron_deuteron_collision_profile)
+        for i, d in enumerate(
+            self.data.physics.t_plasma_electron_deuteron_collision_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-deuteron collision time at point {i}",
                 f"(t_plasma_electron_deuteron_collision_profile{i})",
-                self.data.physics.t_plasma_electron_deuteron_collision_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6954,14 +6965,14 @@ class DetailedPhysics(Model):
             "OP ",
         )
 
-        for i in range(
-            len(self.data.physics.t_plasma_electron_triton_collision_profile)
+        for i, d in enumerate(
+            self.data.physics.t_plasma_electron_triton_collision_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-triton collision time at point {i}",
                 f"(t_plasma_electron_triton_collision_profile{i})",
-                self.data.physics.t_plasma_electron_triton_collision_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -6972,14 +6983,14 @@ class DetailedPhysics(Model):
             "OP ",
         )
 
-        for i in range(
-            len(self.data.physics.t_plasma_electron_alpha_thermal_collision_profile)
+        for i, d in enumerate(
+            self.data.physics.t_plasma_electron_alpha_thermal_collision_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-alpha thermal collision time at point {i}",
                 f"(t_plasma_electron_alpha_thermal_collision_profile{i})",
-                self.data.physics.t_plasma_electron_alpha_thermal_collision_profile[i],
+                d,
             )
 
         po.osubhd(self.outfile, "Collision Frequencies:")
@@ -6991,14 +7002,14 @@ class DetailedPhysics(Model):
             self.data.physics.freq_plasma_electron_electron_collision_vol_avg,
         )
 
-        for i in range(
-            len(self.data.physics.freq_plasma_electron_electron_collision_profile)
+        for i, d in enumerate(
+            self.data.physics.freq_plasma_electron_electron_collision_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-electron collision frequency at point {i}",
                 f"(freq_plasma_electron_electron_collision_profile{i})",
-                self.data.physics.freq_plasma_electron_electron_collision_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -7008,14 +7019,14 @@ class DetailedPhysics(Model):
             self.data.physics.freq_plasma_electron_deuteron_collision_vol_avg,
         )
 
-        for i in range(
-            len(self.data.physics.freq_plasma_electron_deuteron_collision_profile)
+        for i, d in enumerate(
+            self.data.physics.freq_plasma_electron_deuteron_collision_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-deuteron collision frequency at point {i}",
                 f"(freq_plasma_electron_deuteron_collision_profile{i})",
-                self.data.physics.freq_plasma_electron_deuteron_collision_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -7025,14 +7036,14 @@ class DetailedPhysics(Model):
             self.data.physics.freq_plasma_electron_triton_collision_vol_avg,
         )
 
-        for i in range(
-            len(self.data.physics.freq_plasma_electron_triton_collision_profile)
+        for i, d in enumerate(
+            self.data.physics.freq_plasma_electron_triton_collision_profile
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-triton collision frequency at point {i}",
                 f"(freq_plasma_electron_triton_collision_profile{i})",
-                self.data.physics.freq_plasma_electron_triton_collision_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -7042,16 +7053,14 @@ class DetailedPhysics(Model):
             self.data.physics.freq_plasma_electron_alpha_thermal_collision_vol_avg,
         )
 
-        for i in range(
-            len(self.data.physics.freq_plasma_electron_alpha_thermal_collision_profile)
+        for i, d in enumerate(
+            self.data.physics.freq_plasma_electron_alpha_thermal_collision_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-alpha thermal collision frequency at point {i}",
                 f"(freq_plasma_electron_alpha_thermal_collision_profile{i})",
-                self.data.physics.freq_plasma_electron_alpha_thermal_collision_profile[
-                    i
-                ],
+                d,
             )
 
         po.osubhd(self.outfile, "Mean Free Paths:")
@@ -7063,14 +7072,14 @@ class DetailedPhysics(Model):
             self.data.physics.len_plasma_electron_electron_mean_free_path_vol_avg,
         )
 
-        for i in range(
-            len(self.data.physics.len_plasma_electron_electron_mean_free_path_profile)
+        for i, d in enumerate(
+            self.data.physics.len_plasma_electron_electron_mean_free_path_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-electron mean free path at point {i}",
                 f"(len_plasma_electron_electron_mean_free_path_profile{i})",
-                self.data.physics.len_plasma_electron_electron_mean_free_path_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -7080,14 +7089,14 @@ class DetailedPhysics(Model):
             self.data.physics.len_plasma_electron_deuteron_mean_free_path_vol_avg,
         )
 
-        for i in range(
-            len(self.data.physics.len_plasma_electron_deuteron_mean_free_path_profile)
+        for i, d in enumerate(
+            self.data.physics.len_plasma_electron_deuteron_mean_free_path_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-deuteron mean free path at point {i}",
                 f"(len_plasma_electron_deuteron_mean_free_path_profile{i})",
-                self.data.physics.len_plasma_electron_deuteron_mean_free_path_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -7097,14 +7106,14 @@ class DetailedPhysics(Model):
             self.data.physics.len_plasma_electron_triton_mean_free_path_vol_avg,
         )
 
-        for i in range(
-            len(self.data.physics.len_plasma_electron_triton_mean_free_path_profile)
+        for i, d in enumerate(
+            self.data.physics.len_plasma_electron_triton_mean_free_path_profile.tolist()
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-triton mean free path at point {i}",
                 f"(len_plasma_electron_triton_mean_free_path_profile{i})",
-                self.data.physics.len_plasma_electron_triton_mean_free_path_profile[i],
+                d,
             )
 
         po.ovarre(
@@ -7114,18 +7123,14 @@ class DetailedPhysics(Model):
             self.data.physics.len_plasma_electron_alpha_thermal_mean_free_path_vol_avg,
         )
 
-        for i in range(
-            len(
-                self.data.physics.len_plasma_electron_alpha_thermal_mean_free_path_profile
-            )
+        for i, d in enumerate(
+            self.data.physics.len_plasma_electron_alpha_thermal_mean_free_path_profile
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-alpha thermal mean free path at point {i}",
                 f"(len_plasma_electron_alpha_thermal_mean_free_path_profile{i})",
-                self.data.physics.len_plasma_electron_alpha_thermal_mean_free_path_profile[
-                    i
-                ],
+                d,
             )
 
         po.osubhd(self.outfile, "Spitzer slowing down times:")
@@ -7137,14 +7142,14 @@ class DetailedPhysics(Model):
             self.data.physics.t_plasma_electron_alpha_spitzer_slow_vol_avg,
         )
 
-        for i in range(
-            len(self.data.physics.t_plasma_electron_alpha_spitzer_slow_profile)
+        for i, d in enumerate(
+            self.data.physics.t_plasma_electron_alpha_spitzer_slow_profile
         ):
             po.ovarre(
                 self.mfile,
                 f"Electron-alpha Spitzer slowing down time at point {i}",
                 f"(t_plasma_electron_alpha_spitzer_slow_profile{i})",
-                self.data.physics.t_plasma_electron_alpha_spitzer_slow_profile[i],
+                d,
             )
 
         po.osubhd(self.outfile, "Resistivities:")
@@ -7156,10 +7161,12 @@ class DetailedPhysics(Model):
             self.data.physics.res_plasma_fuel_spitzer_vol_avg,
         )
 
-        for i in range(len(self.data.physics.res_plasma_fuel_spitzer_profile)):
+        for i, d in enumerate(
+            self.data.physics.res_plasma_fuel_spitzer_profile.tolist()
+        ):
             po.ovarre(
                 self.mfile,
                 f"Plasma Spitzer resistivity at point {i}",
                 f"(res_plasma_fuel_spitzer_profile{i})",
-                self.data.physics.res_plasma_fuel_spitzer_profile[i],
+                d,
             )
