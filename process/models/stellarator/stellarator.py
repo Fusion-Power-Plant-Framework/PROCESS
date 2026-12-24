@@ -16,6 +16,7 @@ from process.core.exceptions import ProcessValueError
 from process.core.model import Model
 from process.data_structure.physics_variables import PlasmaIgnitionModel
 from process.models.engineering.pumping import CoolantType
+from process.models.physics import confinement_time, exhaust, physics
 from process.models.physics.physics import Physics, rether
 from process.models.physics.physics import (
     _normalized_gyroradius as _stellarator_rho_star,
@@ -2463,11 +2464,7 @@ class Stellarator(Model):
 
         # Calculate fusion power
 
-        self.physics.plasma_reactions.deuterium_branching(
-            self.data.physics.temp_plasma_ion_vol_avg_kev
-        )
-        self.physics.plasma_reactions.calculate_fusion_rates()
-        self.physics.plasma_reactions.set_physics_variables()
+        self.physics.plasma_reactions.run()
 
         # D-T power density is named differently to differentiate it from the beam given
         # component
@@ -2742,7 +2739,7 @@ class Stellarator(Model):
         (
             self.data.physics.eden_plasma_electrons_thermal_vol_avg,
             self.data.physics.e_plasma_electrons_thermal,
-        ) = self.physics.calaculate_stored_thermal_energy(
+        ) = physics.calculate_stored_thermal_energy(
             vol_plasma=self.data.physics.vol_plasma,
             nd_plasma_vol_avg=self.data.physics.nd_plasma_electrons_vol_avg,
             temp_plasma_density_weighted_vol_avg_kev=self.data.physics.temp_plasma_electron_density_weighted_kev,
@@ -2751,7 +2748,7 @@ class Stellarator(Model):
         (
             self.data.physics.eden_plasma_ions_thermal_vol_avg,
             self.data.physics.e_plasma_ions_thermal,
-        ) = self.physics.calaculate_stored_thermal_energy(
+        ) = physics.calculate_stored_thermal_energy(
             vol_plasma=self.data.physics.vol_plasma,
             nd_plasma_vol_avg=self.data.physics.nd_plasma_ions_total_vol_avg,
             temp_plasma_density_weighted_vol_avg_kev=self.data.physics.temp_plasma_ion_density_weighted_kev,
@@ -2821,7 +2818,7 @@ class Stellarator(Model):
         self.data.physics.hfact_no_radiation = confinement_time_data.hfact_no_radiation
 
         self.data.physics.ntau, self.data.physics.nTtau = (
-            self.physics.confinement.calculate_double_and_triple_product(
+            confinement_time.calculate_double_and_triple_product(
                 nd_plasma_electrons_vol_avg=self.data.physics.nd_plasma_electrons_vol_avg,
                 t_energy_confinement=self.data.physics.t_energy_confinement,
                 temp_plasma_electrons_vol_avg_kev=self.data.physics.temp_plasma_electron_vol_avg_kev,
@@ -2843,7 +2840,7 @@ class Stellarator(Model):
 
         # Calculate some derived quantities that may not have been defined earlier
         self.data.physics.p_plasma_heating_total_mw = (
-            self.physics.calculate_total_plasma_heating_power(
+            physics.calculate_total_plasma_heating_power(
                 f_p_alpha_plasma_deposited=self.data.physics.f_p_alpha_plasma_deposited,
                 p_alpha_total_mw=self.data.physics.p_alpha_total_mw,
                 p_non_alpha_charged_mw=self.data.physics.p_non_alpha_charged_mw,
@@ -2851,11 +2848,9 @@ class Stellarator(Model):
                 p_hcd_injected_total_mw=self.data.current_drive.p_hcd_injected_total_mw,
             )
         )
-        self.data.physics.f_p_plasma_separatrix_rad = (
-            self.physics.exhaust.calculate_radiation_fraction(
-                p_plasma_rad_mw=self.data.physics.p_plasma_rad_mw,
-                p_plasma_heating_mw=self.data.physics.p_plasma_heating_total_mw,
-            )
+        self.data.physics.f_p_plasma_separatrix_rad = exhaust.radiation_fraction(
+            p_plasma_rad_mw=self.data.physics.p_plasma_rad_mw,
+            p_plasma_heating_mw=self.data.physics.p_plasma_heating_total_mw,
         )
 
         # Calculate auxiliary physics related information

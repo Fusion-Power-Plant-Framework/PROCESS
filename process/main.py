@@ -67,10 +67,7 @@ from process.models.divertor import Divertor
 from process.models.fw import FirstWall
 from process.models.ife import IFE
 from process.models.pfcoil import CSCoil, PFCoil
-from process.models.physics.bootstrap_current import (
-    PlasmaBootstrapCurrent,
-    SauterBootstrapCurrent,
-)
+from process.models.physics.bootstrap_current import PlasmaBootstrapCurrent
 from process.models.physics.confinement_time import PlasmaConfinementTime
 from process.models.physics.current_drive import (
     CurrentDrive,
@@ -570,10 +567,8 @@ class Models:
         self.plasma_inductance = PlasmaInductance()
         self.plasma_density_limit = PlasmaDensityLimit()
         self.plasma_exhaust = PlasmaExhaust()
-        self.sauter_bootstrap_current = SauterBootstrapCurrent()
         self.plasma_bootstrap_current = PlasmaBootstrapCurrent(
-            plasma_profile=self.plasma_profile,
-            sauter_bootstrap=self.sauter_bootstrap_current,
+            plasma_profile=self.plasma_profile
         )
         self.plasma_confinement = PlasmaConfinementTime()
         self.plasma_radiation = PlasmaRadiation(
@@ -709,7 +704,6 @@ class Models:
             self.te_profile,
             self.ti_profile,
             self.plasma_fields,
-            self.sauter_bootstrap_current,
             self.plasma_transition,
             self.physics_detailed,
             self.electron_cyclotron,
@@ -915,3 +909,7 @@ def setup_loggers(working_directory_log_path: Path | None = None):
         logging_file_input_location_handler.setLevel(logging.INFO)
         logging_file_input_location_handler.setFormatter(logging_formatter)
         logger.addHandler(logging_file_input_location_handler)
+
+
+if __name__ == "__main__":
+    process_cli()

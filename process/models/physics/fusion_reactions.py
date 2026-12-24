@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING, Self
 
-import numpy as np
-from scipy import integrate
+import jax
+import jax.numpy as jnp
+import quadax
+from jax import lax
 
 from process.core import constants
 from process.core import process_output as po
@@ -68,6 +70,7 @@ REACTION_CONSTANTS_DD2 = {
 }
 
 
+@jax.tree_util.register_dataclass
 @dataclass
 class FusionYieldDensities:
     """Fusion power and reaction rate densities produced by a reaction (or their sum).
@@ -97,26 +100,14 @@ class FusionYieldDensities:
     fusden_plasma_alpha_vol_avg: float = 0.0
     fusden_plasma_protons_vol_avg: float = 0.0
 
-    def __iadd__(self, other: FusionYieldDensities) -> Self:
-        """In-place addition of fusion rate densities.
-
-        Raises
-        ------
-        TypeError
-            If an attempt is made to add an object that is not an instance of
-            FusionYieldDensities.
-        """
-        if not isinstance(other, type(self)):
-            raise TypeError(f"other must be an instance of {type(self).__name__}")
-        self.pden_plasma_alpha_vol_avg_mw += other.pden_plasma_alpha_vol_avg_mw
-        self.pden_non_alpha_charged_vol_avg_mw += other.pden_non_alpha_charged_vol_avg_mw
-        self.pden_neutron_vol_avg_mw += other.pden_neutron_vol_avg_mw
-        self.fusden_vol_avg += other.fusden_vol_avg
-        self.fusden_plasma_alpha_vol_avg += other.fusden_plasma_alpha_vol_avg
-        self.fusden_plasma_protons_vol_avg += other.fusden_plasma_protons_vol_avg
-        return self
+    def __add__(self, other: FusionYieldDensities) -> Self:
+        """Addition of fusion rate densities."""
+        return type(self)(**{
+            f.name: getattr(self, f.name) + getattr(other, f.name) for f in fields(self)
+        })
 
 
+@jax.jit
 def _deuterium_branching_trit_ratio(ion_temperature: float) -> float:
     """Ratio of tritium-producing to 3He-producing D-D reactions.
 
@@ -132,6 +123,12 @@ def _deuterium_branching_trit_ratio(ion_temperature: float) -> float:
     -------
     :
         D-D branching ratio for tritium-producing reactions.
+
+    Notes
+    -----
+    - For ion temperatures between 0.5 keV and 200 keV.
+    - The deviation of the fit from the R-matrix branching ratio is always smaller
+    than 0.5%.
 
     References
     ----------
@@ -150,14 +147,15 @@ def _deuterium_branching_trit_ratio(ion_temperature: float) -> float:
     ) / 2.0
 
 
+@jax.jit
 def _fusion_rate_density_profile(
-    sigma_v_profile: np.ndarray,
+    sigma_v_profile: jnp.ndarray,
     f_fuel_first: float,
     f_fuel_second: float,
-    ne_profile: np.ndarray,
+    ne_profile: jnp.ndarray,
     nd_fuel_ions_vol_avg: float,
     nd_electrons_vol_avg: float,
-) -> np.ndarray:
+) -> jnp.ndarray:
     """Local fusion reaction rate density profile for one reaction [reactions/m³/s].
 
     Parameters
@@ -188,6 +186,7 @@ def _fusion_rate_density_profile(
     )
 
 
+@jax.jit
 def _dt_power_densities(fusden_dt_vol_avg: float) -> tuple[float, float, float]:
     """Volume-averaged D-T fusion power densities [MW/m³].
 
@@ -211,6 +210,7 @@ def _dt_power_densities(fusden_dt_vol_avg: float) -> tuple[float, float, float]:
     return pden_dt_vol_avg_mw, pden_alpha_vol_avg_mw, pden_neutron_vol_avg_mw
 
 
+@jax.jit
 def _dhe3_power_densities(fusden_dhe3_vol_avg: float) -> tuple[float, float, float]:
     """Volume-averaged D-3He fusion power densities [MW/m³].
 
@@ -237,6 +237,7 @@ def _dhe3_power_densities(fusden_dhe3_vol_avg: float) -> tuple[float, float, flo
     return pden_dhe3_vol_avg_mw, pden_alpha_vol_avg_mw, pden_non_alpha_charged_mw
 
 
+@jax.jit
 def _dd_helion_power_densities(
     fusden_dd_helion_vol_avg: float, f_dd_branching_trit: float
 ) -> tuple[float, float, float]:
@@ -272,6 +273,7 @@ def _dd_helion_power_densities(
     )
 
 
+@jax.jit
 def _dd_triton_power_densities(
     fusden_dd_triton_vol_avg: float, f_dd_branching_trit: float
 ) -> tuple[float, float]:
@@ -298,6 +300,7 @@ def _dd_triton_power_densities(
     return pden_dd_triton_vol_avg_mw, fusion_rate_density
 
 
+@jax.jit
 def _beam_neutron_and_dt_power(p_beam_alpha_mw: float) -> tuple[float, float]:
     """Beam-target neutron and D-T fusion powers from the alpha power [MW].
 
@@ -336,17 +339,9 @@ class PlasmaReactions(Model):
         Parameterized temperature and density profiles of the plasma.
     sigma_v_plasma_dt_vol_avg:
         Volume-averaged D-T fusion reactivity, 〈σv〉ᵥ, for D-T.
-    pden_dhe3_total_vol_avg_mw:
-        Fusion power density produced by the D-3He reaction.
-    pden_dd_total_vol_avg_mw:
-        Fusion power density produced by the D-D reactions.
-    dt_power_density:
-        Fusion power density produced by the D-T reaction.
     fusion_rates:
         Cumulative fusion power and reaction rate densities, summed over all
         reactions.
-    f_dd_branching_trit:
-        Ratio of tritium-producing D-D reactions to 3He-producing D-D reactions.
 
     References
     ----------
@@ -369,37 +364,52 @@ class PlasmaReactions(Model):
         self.plasma_profile = plasma_profile
         self.outfile = constants.NOUT
         self.mfile = constants.MFILE
-        self.sigma_v_plasma_dt_vol_avg = 0.0
-        self.pden_dhe3_total_vol_avg_mw = 0.0
-        self.pden_dd_total_vol_avg_mw = 0.0
-        self.dt_power_density = 0.0
-        self.fusion_rates = FusionYieldDensities()
-        self.f_dd_branching_trit = 0.0
 
     def run(self) -> None:
         """Run the plasma reactions calculations."""
+        self.data.physics.f_dd_branching_trit = _deuterium_branching_trit_ratio(
+            self.data.physics.temp_plasma_ion_vol_avg_kev
+        )
 
-    def deuterium_branching(self, ion_temperature: float) -> float:
-        """Calculate the relative rate of tritium producing D-D reactions to 3He ones
-        based on the volume averaged ion temperature
+        dt_fusion_yield_density = self.dt_reaction()
+        dhe3_fusion_yield_density = self.dhe3_reaction()
 
-        Parameters
-        ----------
-        ion_temperature : float
+        # TODO: instead of return pden_dd_* set on data structure rather than returning
+        pden_dd_helion_vol_avg_mw, dd_helion_fusion_yield_density = (
+            self.dd_helion_reaction()
+        )
+        pden_dd_triton_vol_avg_mw, dd_triton_fusion_yield_density = (
+            self.dd_triton_reaction()
+        )
 
-        Notes
-        -----
-        - For ion temperatures between 0.5 keV and 200 keV.
-        - The deviation of the fit from the R-matrix branching ratio is always smaller
-        than 0.5%.
+        # Set cumulative D-D power density
+        self.data.physics.pden_dd_total_vol_avg_mw = (
+            pden_dd_helion_vol_avg_mw + pden_dd_triton_vol_avg_mw
+        )
 
-        References
-        ----------
-        [1] H.-S. Bosch and G. M. Hale, “Improved formulas for fusion cross-sections
-        and thermal reactivities,” Nuclear Fusion, vol. 32, no. 4, pp. 611-631,
-        Apr. 1992, doi: https://doi.org/10.1088/0029-5515/32/4/i07.
-        """
-        self.f_dd_branching_trit = _deuterium_branching_trit_ratio(ion_temperature)
+        fusion_rates = (
+            dt_fusion_yield_density
+            + dhe3_fusion_yield_density
+            + dd_helion_fusion_yield_density
+            + dd_triton_fusion_yield_density
+        )
+
+        self.data.physics.pden_plasma_alpha_vol_avg_mw = (
+            fusion_rates.pden_plasma_alpha_vol_avg_mw
+        )
+        self.data.physics.pden_non_alpha_charged_mw = (
+            fusion_rates.pden_non_alpha_charged_vol_avg_mw
+        )
+        self.data.physics.pden_plasma_neutron_vol_avg_mw = (
+            fusion_rates.pden_neutron_vol_avg_mw
+        )
+        self.data.physics.fusden_plasma_vol_avg = fusion_rates.fusden_vol_avg
+        self.data.physics.fusden_plasma_alpha_vol_avg = (
+            fusion_rates.fusden_plasma_alpha_vol_avg
+        )
+        self.data.physics.fusden_plasma_protons_vol_avg = (
+            fusion_rates.fusden_plasma_protons_vol_avg
+        )
 
     def dt_reaction(self):
         """D + T --> 4He + n reaction
@@ -410,9 +420,6 @@ class PlasmaReactions(Model):
         the plasma cross-section to find the core plasma fusion power.
 
         The method updates the following attributes:
-            - self.sigma_v_plasma_dt_vol_avg: Volume averaged D-T fusion
-              reactivity 〈σv〉ᵥ for D-T.
-            - self.dt_power_density: Fusion power density produced by the D-T reaction.
             - self.fusion_rates: Cumulative fusion power and reaction rate densities.
 
         """  # noqa: RUF002
@@ -425,7 +432,7 @@ class PlasmaReactions(Model):
             reaction_constants=dt,
         )
 
-        self.sigma_v_plasma_dt_vol_avg = calculate_vol_avg_of_profile(
+        self.data.physics.sigma_v_plasma_dt_vol_avg = calculate_vol_avg_of_profile(
             profile_x=self.plasma_profile.neprofile.profile_x,
             profile_y=sigma_v_profile,
             profile_dx=self.plasma_profile.neprofile.profile_dx,
@@ -450,15 +457,13 @@ class PlasmaReactions(Model):
             profile_dx=self.plasma_profile.neprofile.profile_dx,
         )
 
-        (pden_dt_vol_avg_mw, pden_alpha_vol_avg_mw, pden_neutron_vol_avg_mw) = (
-            _dt_power_densities(fusden_dt_vol_avg)
-        )
+        (
+            self.data.physics.pden_plasma_dt_vol_avg_mw,
+            pden_alpha_vol_avg_mw,
+            pden_neutron_vol_avg_mw,
+        ) = _dt_power_densities(fusden_dt_vol_avg)
 
-        # Update the cumulative D-T power density
-        self.dt_power_density = pden_dt_vol_avg_mw
-
-        # Sum the fusion rates for all particles
-        self.fusion_rates += FusionYieldDensities(
+        return FusionYieldDensities(
             pden_plasma_alpha_vol_avg_mw=pden_alpha_vol_avg_mw,
             pden_neutron_vol_avg_mw=pden_neutron_vol_avg_mw,
             fusden_vol_avg=fusden_dt_vol_avg,
@@ -474,8 +479,6 @@ class PlasmaReactions(Model):
         integrates over the plasma cross-section to find the core plasma fusion power.
 
         The method updates the following attributes:
-            - self.pden_dhe3_total_vol_avg_mw: Fusion power density produced by the D-3He
-              reaction.
             - self.fusion_rates: Cumulative fusion power and reaction rate densities.
         """  # noqa: RUF002
         # Initialize Bosch-Hale constants for the D-3He reaction
@@ -506,15 +509,13 @@ class PlasmaReactions(Model):
             profile_dx=self.plasma_profile.neprofile.profile_dx,
         )
 
-        (pden_dhe3_vol_avg_mw, pden_alpha_vol_avg_mw, pden_non_alpha_charged_mw) = (
-            _dhe3_power_densities(fusden_dhe3_vol_avg)
-        )
+        (
+            self.data.physics.pden_dhe3_total_vol_avg_mw,
+            pden_alpha_vol_avg_mw,
+            pden_non_alpha_charged_mw,
+        ) = _dhe3_power_densities(fusden_dhe3_vol_avg)
 
-        # Update the cumulative D-3He power density
-        self.pden_dhe3_total_vol_avg_mw = pden_dhe3_vol_avg_mw
-
-        # Sum the fusion rates for all particles
-        self.fusion_rates += FusionYieldDensities(
+        return FusionYieldDensities(
             pden_plasma_alpha_vol_avg_mw=pden_alpha_vol_avg_mw,
             pden_non_alpha_charged_vol_avg_mw=pden_non_alpha_charged_mw,
             fusden_vol_avg=fusden_dhe3_vol_avg,
@@ -532,8 +533,6 @@ class PlasmaReactions(Model):
         the plasma cross-section to find the core plasma fusion power.
 
         The method updates the following attributes:
-        - self.pden_dd_total_vol_avg_mw: Fusion power density produced by the
-          D-D reaction.
         - self.fusion_rates: Cumulative fusion power and reaction rate densities.
         """  # noqa: RUF002
         # Initialize Bosch-Hale constants for the D-D reaction
@@ -571,14 +570,10 @@ class PlasmaReactions(Model):
             pden_non_alpha_charged_vol_avg_mw,
             pden_neutron_vol_avg_mw,
         ) = _dd_helion_power_densities(
-            fusden_dd_helion_vol_avg, self.f_dd_branching_trit
+            fusden_dd_helion_vol_avg, self.data.physics.f_dd_branching_trit
         )
 
-        # Update the cumulative D-D power density
-        self.pden_dd_total_vol_avg_mw += pden_dd_helion_vol_avg_mw
-
-        # Sum the fusion rates for all particles
-        self.fusion_rates += FusionYieldDensities(
+        return pden_dd_helion_vol_avg_mw, FusionYieldDensities(
             pden_non_alpha_charged_vol_avg_mw=pden_non_alpha_charged_vol_avg_mw,
             pden_neutron_vol_avg_mw=pden_neutron_vol_avg_mw,
             fusden_vol_avg=pden_dd_helion_vol_avg_mw,
@@ -594,8 +589,6 @@ class PlasmaReactions(Model):
         the plasma cross-section to find the core plasma fusion power.
 
         The method updates the following attributes:
-            - self.pden_dd_total_vol_avg_mw: Fusion power density produced by the
-              D-D reaction.
             - self.fusion_rates: Cumulative fusion power and reaction rate densities.
         """  # noqa: RUF002
         # Initialize Bosch-Hale constants for the D-D reaction
@@ -629,77 +622,17 @@ class PlasmaReactions(Model):
         )
 
         (pden_dd_triton_vol_avg_mw, fusion_rate_density) = _dd_triton_power_densities(
-            fusden_dd_triton_vol_avg, self.f_dd_branching_trit
+            fusden_dd_triton_vol_avg, self.data.physics.f_dd_branching_trit
         )
 
         # Proton production rate [particles/m³/s]
         fusden_plasma_protons_vol_avg = fusion_rate_density
 
-        # Update the cumulative D-D power density
-        self.pden_dd_total_vol_avg_mw += pden_dd_triton_vol_avg_mw
-
-        # Sum the fusion rates for all particles
-        self.fusion_rates += FusionYieldDensities(
+        return pden_dd_triton_vol_avg_mw, FusionYieldDensities(
             pden_non_alpha_charged_vol_avg_mw=pden_dd_triton_vol_avg_mw,
             fusden_vol_avg=fusion_rate_density,
             fusden_plasma_protons_vol_avg=fusden_plasma_protons_vol_avg,
         )
-
-    def calculate_fusion_rates(self):
-        """Initiate all the fusion rate calculations.
-
-        This method sequentially calculates the fusion reaction rates and power
-        densities for the following reactions:
-            - Deuterium-Tritium (D-T)
-            - Deuterium-Helium-3 (D-3He)
-            - Deuterium-Deuterium (D-D) first branch
-            - Deuterium-Deuterium (D-D) second branch
-
-        It updates the instance attributes for the cumulative power densities and
-        reaction rates
-        for alpha particles, charged particles, neutrons, and protons.
-
-
-        """
-        # Reset cumulative attributes as this instance persists across calls
-        self.fusion_rates = FusionYieldDensities()
-        self.pden_dd_total_vol_avg_mw = 0.0
-
-        self.dt_reaction()
-        self.dhe3_reaction()
-        self.dd_helion_reaction()
-        self.dd_triton_reaction()
-
-    def set_physics_variables(self):
-        """Set the required physics variables in the physics_variables and
-        physics modules.
-
-        This method updates the global physics variables and module variables with the
-        current instance's fusion power densities and reaction rates.
-
-
-        """
-        self.data.physics.pden_plasma_alpha_vol_avg_mw = (
-            self.fusion_rates.pden_plasma_alpha_vol_avg_mw
-        )
-        self.data.physics.pden_non_alpha_charged_mw = (
-            self.fusion_rates.pden_non_alpha_charged_vol_avg_mw
-        )
-        self.data.physics.pden_plasma_neutron_vol_avg_mw = (
-            self.fusion_rates.pden_neutron_vol_avg_mw
-        )
-        self.data.physics.fusden_plasma_vol_avg = self.fusion_rates.fusden_vol_avg
-        self.data.physics.fusden_plasma_alpha_vol_avg = (
-            self.fusion_rates.fusden_plasma_alpha_vol_avg
-        )
-        self.data.physics.fusden_plasma_protons_vol_avg = (
-            self.fusion_rates.fusden_plasma_protons_vol_avg
-        )
-        self.data.physics.sigma_v_plasma_dt_vol_avg = self.sigma_v_plasma_dt_vol_avg
-        self.data.physics.pden_plasma_dt_vol_avg_mw = self.dt_power_density
-        self.data.physics.pden_dhe3_total_vol_avg_mw = self.pden_dhe3_total_vol_avg_mw
-        self.data.physics.pden_dd_total_vol_avg_mw = self.pden_dd_total_vol_avg_mw
-        self.data.physics.f_dd_branching_trit = self.f_dd_branching_trit
 
     def output(self):
         """Output fusion reaction information."""
@@ -781,26 +714,26 @@ class PlasmaReactions(Model):
                 self.data.physics.fusden_plasma_dt_profile[i],
             )
 
-        for i in range(len(self.data.physics.fusden_plasma_dd_triton_profile)):
+        for i, d in enumerate(self.data.physics.fusden_plasma_dd_triton_profile):
             po.ovarre(
                 self.mfile,
                 f"D-D -> T fusion rate density in plasma at point {i}",
                 f"fusden_plasma_dd_triton_profile{i}",
-                self.data.physics.fusden_plasma_dd_triton_profile[i],
+                d,
             )
-        for i in range(len(self.data.physics.fusden_plasma_dd_helion_profile)):
+        for i, d in enumerate(self.data.physics.fusden_plasma_dd_helion_profile):
             po.ovarre(
                 self.mfile,
                 f"D-D -> 3He fusion rate density in plasma at point {i}",
                 f"fusden_plasma_dd_helion_profile{i}",
-                self.data.physics.fusden_plasma_dd_helion_profile[i],
+                d,
             )
-        for i in range(len(self.data.physics.fusden_plasma_dhe3_profile)):
+        for i, d in enumerate(self.data.physics.fusden_plasma_dhe3_profile):
             po.ovarre(
                 self.mfile,
                 f"D-3He fusion rate density in plasma at point {i}",
                 f"fusden_plasma_dhe3_profile{i}",
-                self.data.physics.fusden_plasma_dhe3_profile[i],
+                d,
             )
         po.ovarre(
             self.outfile,
@@ -1041,42 +974,21 @@ class BeamReactions(Model):
         D-T fusion power from beam-target fusion [MW].
     """
 
-    def __init__(self):
-
-        self.beta_beam = 0.0
-        self.nd_beam_ions_out = 0.0
-        self.p_beam_alpha_mw = 0.0
-        self.p_beam_neutron_mw = 0.0
-        self.p_beam_dt_mw = 0.0
-
-    def run(self) -> None:
-        """Run the beam reactions calculations."""
-
     def output(self) -> None:
         """Output the beam reactions results."""
 
-    def calculate_beam_fusion(self):
+    def run(self):
         """Calculate neutral beam slowing-down and beam-target fusion power.
 
         Neutral beam fusion is neglected, leaving beam attributes at zero, if
         there is no beam current or the plasma is ignited (beams cannot be
         present in an ignited plasma).
-
-        The method updates the following attributes:
-            - self.beta_beam: Neutral beam beta contribution.
-            - self.nd_beam_ions_out: Hot beam ion density [m⁻³].
-            - self.p_beam_alpha_mw: Alpha power from beam-target fusion [MW].
-            - self.p_beam_neutron_mw: Neutron power from beam-target fusion [MW].
-            - self.p_beam_dt_mw: D-T fusion power from beam-target fusion [MW].
         """
-        # Reset as this instance persists across calls
-        self.beta_beam = 0.0
-        self.nd_beam_ions_out = 0.0
-        self.p_beam_alpha_mw = 0.0
-        self.p_beam_neutron_mw = 0.0
-        self.p_beam_dt_mw = 0.0
-
-        self.beta_beam, self.nd_beam_ions_out, self.p_beam_alpha_mw = beam_fusion(
+        (
+            self.data.physics.beta_beam,
+            self.data.physics.nd_beam_ions_out,
+            self.data.physics.p_beam_alpha_mw,
+        ) = beam_fusion(
             self.data.physics.beamfus0,
             self.data.physics.betbm0,
             self.data.physics.b_plasma_total,
@@ -1093,19 +1005,12 @@ class BeamReactions(Model):
             self.data.physics.n_charge_plasma_effective_mass_weighted_vol_avg,
         )
 
-        self.p_beam_neutron_mw, self.p_beam_dt_mw = _beam_neutron_and_dt_power(
-            self.p_beam_alpha_mw
+        self.data.physics.p_beam_neutron_mw, self.data.physics.p_beam_dt_mw = (
+            _beam_neutron_and_dt_power(self.data.physics.p_beam_alpha_mw)
         )
 
-    def set_physics_variables(self):
-        """Set the beam fusion physics variables in the physics module."""
-        self.data.physics.beta_beam = self.beta_beam
-        self.data.physics.nd_beam_ions_out = self.nd_beam_ions_out
-        self.data.physics.p_beam_alpha_mw = self.p_beam_alpha_mw
-        self.data.physics.p_beam_neutron_mw = self.p_beam_neutron_mw
-        self.data.physics.p_beam_dt_mw = self.p_beam_dt_mw
 
-
+@jax.tree_util.register_dataclass
 @dataclass
 class BoschHaleConstants:
     """DataClass which holds the constants required for the Bosch Hale calculation
@@ -1123,9 +1028,10 @@ class BoschHaleConstants:
     cc7: float
 
 
+@jax.jit
 def bosch_hale_reactivity(
-    ion_temperature_profile: np.ndarray, reaction_constants: BoschHaleConstants
-) -> np.ndarray:
+    ion_temperature_profile: jnp.ndarray, reaction_constants: BoschHaleConstants
+) -> jnp.ndarray:
     """Calculate the velocity-space average reactivity 〈σv〉 [m³/s] for one of four
     nuclear reactions using the Bosch-Hale parametrization.
 
@@ -1148,7 +1054,7 @@ def bosch_hale_reactivity(
     Returns
     -------
     :
-        Np.ndarray: Velocity-space average reactivity 〈σv〉 [m³/s] for each point in
+        jnp.ndarray: Velocity-space average reactivity 〈σv〉 [m³/s] for each point in
         the ion temperature profile.
 
     References
@@ -1187,18 +1093,15 @@ def bosch_hale_reactivity(
         1.0e-6
         * reaction_constants.cc1
         * theta
-        * np.sqrt(xi / (reaction_constants.mrc2 * ion_temperature_profile**3))
-        * np.exp(-3.0 * xi)
+        * jnp.sqrt(xi / (reaction_constants.mrc2 * ion_temperature_profile**3))
+        * jnp.exp(-3.0 * xi)
     )
 
     # if t = 0, sigmav = 0. Use this mask to set sigmav to zero.
-    t_mask = ion_temperature_profile == 0.0  # noqa: RUF069
-    sigmav[t_mask] = 0.0
-
-    # Return np.ndarray of sigmav for each point in the ion temperature profile
-    return sigmav
+    return jnp.where(ion_temperature_profile == 0.0, 0.0, sigmav)  # noqa: RUF069
 
 
+@jax.jit
 def set_fusion_powers(
     f_alpha_electron: float,
     f_alpha_ion: float,
@@ -1325,6 +1228,7 @@ def set_fusion_powers(
     )
 
 
+@jax.jit
 def beam_fusion(
     beamfus0: float,
     betbm0: float,
@@ -1489,6 +1393,7 @@ def beam_fusion(
     return beta_beam, beam_state.nd_beam_hot, p_beam_alpha_mw
 
 
+@jax.tree_util.register_dataclass
 @dataclass(frozen=True)
 class BeamSlowingDownState:
     """Beam slowing-down state and hot-ion properties.
@@ -1519,6 +1424,7 @@ class BeamSlowingDownState:
     e_beam_deposited_kev: float
 
 
+@jax.jit
 def beam_slowing_down_state(
     e_beam_kev: float,
     critical_energy_deuterium: float,
@@ -1596,7 +1502,7 @@ def beam_slowing_down_state(
     # Calculate the characterstic time for the deuterium ions to slow down to the
     # thermal energy, eg E = 0.
     characteristic_deuterium_t_beam_slow = (
-        t_beam_slow / 3.0 * np.log(1.0 + (beam_energy_ratio_deuterium) ** 1.5)
+        t_beam_slow / 3.0 * jnp.log(1.0 + (beam_energy_ratio_deuterium) ** 1.5)
     )
 
     deuterium_beam_density = (
@@ -1612,7 +1518,7 @@ def beam_slowing_down_state(
     # energy, eg E = 0.
     # Wesson, J. (2011) Tokamaks.
     characteristic_tritium_t_beam_slow = (
-        t_beam_slow / 3.0 * np.log(1.0 + (beam_energy_ratio_tritium) ** 1.5)
+        t_beam_slow / 3.0 * jnp.log(1.0 + (beam_energy_ratio_tritium) ** 1.5)
     )
 
     tritium_beam_density = (
@@ -1625,7 +1531,7 @@ def beam_slowing_down_state(
 
     # Find the speed of the deuterium particle when it has the critical energy.
     # Re-arrange kinetic energy equation to find speed. Non-relativistic.
-    deuterium_critical_energy_speed = np.sqrt(
+    deuterium_critical_energy_speed = jnp.sqrt(
         2.0
         * constants.KILOELECTRON_VOLT
         * critical_energy_deuterium
@@ -1634,7 +1540,7 @@ def beam_slowing_down_state(
 
     # Find the speed of the tritium particle when it has the critical energy.
     # Re-arrange kinetic energy equation to find speed. Non-relativistic.
-    tritium_critical_energy_speed = np.sqrt(
+    tritium_critical_energy_speed = jnp.sqrt(
         2.0
         * constants.KILOELECTRON_VOLT
         * critical_energy_tritium
@@ -1678,25 +1584,29 @@ def beam_slowing_down_state(
 
     # Beam deposited energy
     # Find the energy from the ideal gas pressure, P=1/3 * nmv² = 2/3 * n<E>
-    deuterium_deposited_energy = (
-        1.5 * deuterium_pressure / deuterium_beam_density
-        if deuterium_beam_density > 0.0
-        else 0.0
-    )
-    tritium_deposited_energy = (
-        1.5 * tritium_pressure / tritium_beam_density
-        if tritium_beam_density > 0.0
-        else 0.0
+    deuterium_deposited_energy = lax.cond(
+        deuterium_beam_density > 0.0,
+        lambda pres, dens: 1.5 * pres / dens,
+        lambda *_: 0.0,
+        deuterium_pressure,
+        deuterium_beam_density,
     )
 
-    e_beam_deposited_kev = (
-        (
-            deuterium_beam_density * deuterium_deposited_energy
-            + tritium_beam_density * tritium_deposited_energy
-        )
-        / nd_beam_hot
-        if nd_beam_hot > 0.0
-        else 0.0
+    tritium_deposited_energy = lax.cond(
+        tritium_beam_density > 0.0,
+        lambda pres, dens: 1.5 * pres / dens,
+        lambda *_: 0.0,
+        tritium_pressure,
+        tritium_beam_density,
+    )
+
+    e_beam_deposited_kev = lax.cond(
+        nd_beam_hot > 0.0,
+        lambda a, b, nd_beam: (a + b) / nd_beam,
+        lambda *_: 0.0,
+        deuterium_beam_density * deuterium_deposited_energy,
+        tritium_beam_density * tritium_deposited_energy,
+        nd_beam_hot,
     )
 
     return BeamSlowingDownState(
@@ -1709,6 +1619,7 @@ def beam_slowing_down_state(
     )
 
 
+@jax.jit
 def fast_ion_pressure_integral(e_beam_kev: float, critical_energy: float) -> float:
     """Evaluate the dimensionless fast-ion pressure integral.
 
@@ -1748,18 +1659,19 @@ def fast_ion_pressure_integral(e_beam_kev: float, critical_energy: float) -> flo
         Available: https://fti.neep.wisc.edu/fti.neep.wisc.edu/pdf/fdm103.pdf
     """
     xcs = e_beam_kev / critical_energy
-    xc = np.sqrt(xcs)
+    xc = jnp.sqrt(xcs)
 
     t1 = xcs / 2.0
-    t2 = np.log((xcs + 2.0 * xc + 1.0) / (xcs - xc + 1.0)) / 6.0
+    t2 = jnp.log((xcs + 2.0 * xc + 1.0) / (xcs - xc + 1.0)) / 6.0
 
-    xarg = (2.0 * xc - 1.0) / np.sqrt(3.0)
-    t3 = np.arctan(xarg) / np.sqrt(3.0)
-    t4 = (1 / np.sqrt(3.0)) * np.arctan(1 / np.sqrt(3.0))
+    xarg = (2.0 * xc - 1.0) / jnp.sqrt(3.0)
+    t3 = jnp.arctan(xarg) / jnp.sqrt(3.0)
+    t4 = (1 / jnp.sqrt(3.0)) * jnp.arctan(1 / jnp.sqrt(3.0))
 
     return t1 + t2 - t3 - t4
 
 
+@jax.jit
 def beam_target_reaction_rate(
     nd_beam_ion: float, nd_target_ion: float, sigv_beam: float, vol_plasma: float
 ) -> float:
@@ -1798,6 +1710,7 @@ def beam_target_reaction_rate(
     return nd_beam_ion * nd_target_ion * sigv_beam * vol_plasma
 
 
+@jax.jit
 def alpha_power_beam(beam_target_reaction_rate: float) -> float:
     """Calculate alpha power from beam-target fusion.
 
@@ -1825,6 +1738,7 @@ def alpha_power_beam(beam_target_reaction_rate: float) -> float:
     return beam_target_reaction_rate * constants.DT_ALPHA_ENERGY / 1.0e6
 
 
+@jax.jit
 def beam_reaction_rate_coefficient(
     relative_mass_ion: float, critical_velocity: float, beam_energy_kev: float
 ) -> float:
@@ -1857,7 +1771,6 @@ def beam_reaction_rate_coefficient(
     - The integration variable is the beam speed normalised to the critical speed.
     - The underlying beam fusion cross-section is evaluated in cm^2 and converted
       internally to m^2 so that this function returns an SI rate coefficient.
-    - The integration is performed using scipy.integrate.quad.
 
     References
     ----------
@@ -1867,21 +1780,20 @@ def beam_reaction_rate_coefficient(
     """
     # Find the speed of the beam particle when it has the critical energy.
     # Re-arrange kinetic energy equation to find speed. Non-relativistic.
-    beam_velocity = np.sqrt(
+    beam_velocity = jnp.sqrt(
         (beam_energy_kev * constants.KILOELECTRON_VOLT)
         * 2.0
         / (relative_mass_ion * constants.ATOMIC_MASS_UNIT)
     )
 
     relative_velocity = beam_velocity / critical_velocity
-    integral_coefficient = 3.0 * critical_velocity / np.log(1.0 + relative_velocity**3)
+    integral_coefficient = 3.0 * critical_velocity / jnp.log(1.0 + relative_velocity**3)
 
-    fusion_integral_cm2 = integrate.quad(
+    fusion_integral_cm2, _ = quadax.quadgk(
         _hot_beam_fusion_reaction_rate_integrand,
-        0.0,
-        relative_velocity,
+        [0.0, relative_velocity],
         args=(critical_velocity,),
-    )[0]
+    )
 
     # _hot_beam_fusion_cross_section returns cm^2, so the integrated quantity is in
     # cm^2. Convert to m^2 here so the final rate coefficient is returned in m^3/s.
@@ -1890,6 +1802,7 @@ def beam_reaction_rate_coefficient(
     return integral_coefficient * fusion_integral_m2
 
 
+@jax.jit
 def _hot_beam_fusion_reaction_rate_integrand(
     velocity_ratio: float, critical_velocity: float
 ) -> float:
@@ -1945,6 +1858,7 @@ def _hot_beam_fusion_reaction_rate_integrand(
     return intgeral_term * cross_section
 
 
+@jax.jit
 def _beam_fusion_cross_section(vrelsq: float) -> float:
     """Calculate the beam fusion cross-section from beam energy.
 
@@ -1970,6 +1884,26 @@ def _beam_fusion_cross_section(vrelsq: float) -> float:
     - For beam kinetic energy less than 10 keV, the cross-section is set to 1.0e-27 cm².
     - For beam kinetic energy greater than 10,000 keV, the cross-section is set to
       8.0e-26 cm².
+    """
+    e_beam_kev = 0.5 * constants.M_DEUTERON_AMU * vrelsq
+
+    branch_idx = jnp.where(e_beam_kev < 10.0, 0, jnp.where(e_beam_kev > 1.0e4, 1, 2))
+
+    return lax.switch(
+        branch_idx,
+        [lambda *_: 1.0e-27, lambda *_: 8.0e-26, _beam_fusion_cross_section_non_limited],
+        e_beam_kev,
+    )
+
+
+def _beam_fusion_cross_section_non_limited(e_beam_kev):
+    """Calculates the beam fusion cross-section.
+
+    Called by _beam_fusion_cross_section when neither of the limiting beam energy
+    conditions are met.
+
+    Notes
+    -----
     - The cross-section is calculated using a functional form with parameters a1 to a5.
     - The exact provenance of this particular fit and its coefficients has
       not yet been traced in the present code documentation.
@@ -1980,14 +1914,6 @@ def _beam_fusion_cross_section(vrelsq: float) -> float:
     a4 = 1.076
     a5 = 4.09e2
 
-    # Beam kinetic energy
-    e_beam_kev = 0.5 * constants.M_DEUTERON_AMU * vrelsq
-
-    # Set limits on cross-section at low and high beam energies
-    if e_beam_kev < 10.0:
-        return 1.0e-27
-    if e_beam_kev > 1.0e4:
-        return 8.0e-26
     t1 = a2 / (1.0 + (a3 * e_beam_kev - a4) ** 2) + a5
-    t2 = e_beam_kev * (np.exp(a1 / np.sqrt(e_beam_kev)) - 1.0)
+    t2 = e_beam_kev * (jnp.exp(a1 / jnp.sqrt(e_beam_kev)) - 1.0)
     return 1.0e-24 * t1 / t2
